@@ -43,6 +43,19 @@
     <button value="proceed" class="button primary" id="confirm-action">确认</button>
   </form>
 </dialog>
+<dialog id="score-entry" aria-labelledby="score-entry-title">
+  <h2 id="score-entry-title">录入成绩</h2>
+  <p id="score-entry-paper"></p>
+  <form id="score-entry-form">
+    <label class="score-entry-field" for="manual-score">成绩（满分 100）</label>
+    <input id="manual-score" type="number" required min="0" max="100" step="0.01" inputmode="decimal" autofocus>
+    <div class="actions">
+      <button type="button" class="button secondary" id="clear-score" hidden>清除手动成绩</button>
+      <button type="button" class="button secondary" id="close-score-entry">取消</button>
+      <button type="submit" class="button primary">保存成绩</button>
+    </div>
+  </form>
+</dialog>
 <noscript>请启用 JavaScript 以加载试卷。</noscript>
 </body>
 </html>

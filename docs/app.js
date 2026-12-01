@@ -4,6 +4,9 @@
 const { sections, itemList, charCount, makeAttempt, submit, otherAttempts, normalizeGrade, essayImages } = window.XiangExam;
 const app = document.querySelector("#workspace");
 const dialog = document.querySelector("#confirm");
+const scoreDialog = document.querySelector("#score-entry");
+const scoreInput = document.querySelector("#manual-score");
+const clearScore = document.querySelector("#clear-score");
 const notice = document.querySelector("#notice");
 const updates = document.querySelector("#updates");
 const attemptsKey = "xiang-exam-attempts-v1";
@@ -21,6 +24,7 @@ let revision = 0;
 let busy = false;
 let updateReady = false;
 let noticeTimer;
+let scoreEntry;
 
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -38,6 +42,9 @@ const html = s => String(s ?? "").replace(/[&<>"']/g, key => ({"&":"&amp;","<":"
 const lines = s => html(s).replace(/\n/g,"<br>");
 const date = v => new Intl.DateTimeFormat("zh-CN",{dateStyle:"medium",timeStyle:"short"}).format(v);
 const score = v => Number(v).toLocaleString("zh-CN",{maximumFractionDigits:1});
+const validManualScore = value => typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=100;
+const hasManualScore = attempt => validManualScore(attempt.manualScore);
+const printManualScore = value => value.toLocaleString("zh-CN",{maximumFractionDigits:2});
 const keyOf = p => p.id+"@"+p.version;
 const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
 const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
@@ -162,6 +169,7 @@ async function paperView(id) {
       '<button class="button primary" data-start="'+section+'" data-id="'+id+'">'+(last?"重考此科":"开始"+meta.short)+'</button>';
     return '<section class="panel section-card"><p class="label">'+meta.minutes+' 分钟</p><h2>'+meta.title+
       '</h2><p class="muted">'+text+'</p><div class="actions">'+start+
+      '<button class="button secondary" data-manual-paper="'+id+'" data-manual-section="'+section+'">录入'+meta.short+'成绩</button>'+
       (last?link("上次成绩","result",last.id,"text-link"):"")+'</div></section>';
   }).join("");
   return link("← 试卷大厅","hall","","back-link")+heading(paper.title,"行测、申论分别计时和交卷。",paper.subtitle)+
@@ -296,8 +304,11 @@ function exam(a, bank) {
 
 function results(a, bank) {
   const isEssay=a.section==="essay";
+  const manual=hasManualScore(a);
   let detail;
-  if (!a.grade) {
+  if (a.manualOnly) {
+    detail="";
+  } else if (!a.grade) {
     detail='<section class="panel pending"><h2>'+(runningGrades.has(a.id)?"正在评分…":"待评分")+'</h2><p>'+
       html(a.error || "申论作答已保存在本机，联网后可评分。")+'</p>'+
       (runningGrades.has(a.id)?"":'<button class="button primary" data-grade="'+a.id+'">'+
@@ -309,18 +320,23 @@ function results(a, bank) {
       values.map(([label,max,points])=>'<div><span>'+html(label)+'</span><progress max="'+max+'" value="'+points+
       '"></progress><strong>'+score(points)+' / '+max+'</strong></div>').join("")+'</section>';
   }
+  const autoCaption=a.grade?(isEssay?"按试卷给定评分细则评阅":
+    "答对 "+a.grade.correct+" 题 · 已答 "+a.grade.answered+" / "+bank.questions.length+" 题"):"";
+  const note=manual&&a.grade?"系统评分 "+score(a.grade.score)+" / 100 分"+(autoCaption?" · "+autoCaption:""):autoCaption;
+  const mainScore=manual?printManualScore(a.manualScore):a.grade?score(a.grade.score):"待评分";
   return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
     a.paper.title+" · V"+a.paper.version,"已交卷 · "+date(a.submittedAt))+
-    '<section class="result-banner"><div><p class="label">'+(isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
-    (a.grade?score(a.grade.score)+' <small>/ 100</small>':"待评分")+'</div><p>'+
-    (isEssay?"按试卷给定评分细则评阅":"答对 "+a.grade.correct+" 题 · 已答 "+a.grade.answered+" / "+bank.questions.length+" 题")+
-    '</p></div>'+link("查看原卷与解析 →","exam",a.id,"button white")+'</section>'+detail;
+    '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
+    mainScore+(manual||a.grade?' <small>/ 100</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
+    '<div class="result-actions"><button class="button white" data-manual-result="'+html(a.id)+'">'+
+    (manual?"修改手动成绩":"录入成绩")+'</button>'+link("查看原卷与解析 →","exam",a.id,"button white")+'</div></section>'+detail;
 }
 
 function historyView() {
   const rows=attempts.slice().sort((a,b)=>b.startedAt-a.startedAt).map(a=>'<article class="history-row"><div class="history-info"><p class="label">'+
     sections[a.section].short+' · V'+html(a.paper.version)+'</p><h3>'+html(a.paper.title)+'</h3><p class="muted">'+
-    date(a.submittedAt||a.startedAt)+'</p></div><span class="state">'+(a.submittedAt===null?"进行中":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
+    date(a.submittedAt||a.startedAt)+'</p></div><span class="state">'+(a.submittedAt===null?"进行中":hasManualScore(a)?
+      "手动成绩 · "+printManualScore(a.manualScore)+" 分":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
     '</span><div class="history-actions">'+link(a.submittedAt===null?"继续考试":"查看成绩",a.submittedAt===null?"exam":"result",a.id,"button secondary")+
     restartButton(a.id)+'<button class="button delete-record" data-delete-attempt="'+html(a.id)+'">删除记录</button></div></article>').join("");
   return heading("考试记录","在此查看进度、成绩与原卷解析。")+'<div class="paper-list">'+
@@ -342,7 +358,7 @@ async function render(focus=false) {
     if (screen==="exam" || screen==="result") {
       const attempt=findAttempt(id);
       if (!attempt) throw new Error("找不到这条考试记录");
-      const bank=await getPack(attempt.paper,true);
+      const bank=screen==="result"&&attempt.manualOnly?null:await getPack(attempt.paper,true);
       if (attempt.submittedAt===null && Date.now()>=attempt.deadline) {
         await finish(attempt,bank);
         return;
@@ -421,6 +437,49 @@ function confirm(title, message, caption) {
     dialog.showModal();
   });
 }
+
+function openScoreEntry(paper,section,attempt) {
+  if (!paper||!Object.hasOwn(sections,section)||scoreDialog.open) return;
+  scoreEntry={paper,section,attempt};
+  document.querySelector("#score-entry-title").textContent="录入"+sections[section].short+"成绩";
+  document.querySelector("#score-entry-paper").textContent=paper.title;
+  scoreInput.value=attempt&&hasManualScore(attempt)?String(attempt.manualScore):"";
+  clearScore.hidden=!attempt||!hasManualScore(attempt)||attempt.manualOnly;
+  scoreDialog.showModal();
+}
+
+document.querySelector("#close-score-entry").addEventListener("click",()=>scoreDialog.close());
+scoreDialog.addEventListener("close",()=>{scoreEntry=null;});
+document.querySelector("#score-entry-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  if (!scoreEntry||!scoreInput.reportValidity()||!validManualScore(scoreInput.valueAsNumber)) return;
+  const {paper,section,attempt}=scoreEntry;
+  const a=attempt||makeAttempt(paper,section);
+  const before=a.manualScore;
+  a.manualScore=scoreInput.valueAsNumber;
+  if (!attempt) {
+    a.manualOnly=true;
+    a.submittedAt=a.startedAt;
+    attempts.unshift(a);
+  }
+  if (!save()) {
+    if (attempt) a.manualScore=before;
+    else attempts.shift();
+    return;
+  }
+  scoreDialog.close();
+  if (route().screen==="result"&&route().id===a.id) render();
+  else go("result",a.id);
+});
+clearScore.addEventListener("click",()=>{
+  const a=scoreEntry?.attempt;
+  if (!a||a.manualOnly||!hasManualScore(a)) return;
+  const before=a.manualScore;
+  delete a.manualScore;
+  if (!save()) { a.manualScore=before; return; }
+  scoreDialog.close();
+  render();
+});
 
 async function removeAttempt(id) {
   const original=findAttempt(id);
@@ -535,7 +594,7 @@ async function previewInk(a,button) {
 }
 
 async function offerGrade(a, manual=false) {
-  if (a.section!=="essay" || a.submittedAt===null || !a.consent || a.grade || runningGrades.has(a.id) ||
+  if (a.section!=="essay" || a.manualOnly || a.submittedAt===null || !a.consent || a.grade || runningGrades.has(a.id) ||
       (!manual && tried.has(a.id))) return;
   if (!navigator.onLine) {
     a.error="当前离线。联网后将尝试评分。";
@@ -603,8 +662,11 @@ async function restore(input) {
       a.consent=false;
       a.inkDrafts={};
       a.photoDrafts={};
-      if (a.submittedAt!==null && a.section==="objective") a.grade=window.XiangExam.gradeObjective(bank,a.answers);
-      if (a.submittedAt!==null && a.section==="essay") {
+      if (!hasManualScore(a)) delete a.manualScore;
+      a.manualOnly=a.manualOnly===true&&a.submittedAt!==null&&hasManualScore(a);
+      if (a.manualOnly) a.grade=null;
+      else if (a.submittedAt!==null && a.section==="objective") a.grade=window.XiangExam.gradeObjective(bank,a.answers);
+      else if (a.submittedAt!==null && a.section==="essay") {
         if (a.grade?.kind==="ai") {
           try {
             const transcriptions=a.grade.transcriptions;
@@ -651,6 +713,12 @@ document.addEventListener("click",async event=>{
     return;
   }
   if (button.dataset.deleteAttempt) return removeAttempt(button.dataset.deleteAttempt);
+  if (button.dataset.manualPaper) return openScoreEntry(catalog.find(p=>p.id===button.dataset.manualPaper),button.dataset.manualSection);
+  if (button.dataset.manualResult) {
+    const attempt=findAttempt(button.dataset.manualResult);
+    if (attempt&&attempt.submittedAt!==null) openScoreEntry(attempt.paper,attempt.section,attempt);
+    return;
+  }
   if (button.dataset.unused) {
     try {
       const resetTimes=read(usageKey,{});
