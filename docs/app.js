@@ -169,7 +169,7 @@ async function paperView(id) {
     '<div class="two-col">'+cards+'</div><section class="panel release"><h2>版本说明</h2><p>'+html(paper.notes)+'</p></section>';
 }
 
-function materialView(bank, id) {
+function materialView(bank, id, paper=false) {
   const m=bank.materials[Math.floor((id-101)/5)];
   if (!m) return "";
   const columns=m.headers.map(x=>"<th scope='col'>"+html(x)+"</th>").join("");
@@ -178,7 +178,7 @@ function materialView(bank, id) {
   const chart=m.chart?'<div class="chart"><h3>'+html(m.chart.title)+'</h3>'+m.chart.rows.map(([name,value])=>
     '<div class="chart-row"><span>'+html(name)+'</span><progress max="20" value="'+Math.min(20,Math.max(0,+value))+
     '"></progress><strong>'+html(value)+'</strong></div>').join("")+'</div>':"";
-  return '<aside class="panel material"><h2>'+html(m.title)+'</h2><p>'+html(m.description)+
+  return '<aside class="material '+(paper?"paper-data":"panel")+'"><h2>'+html(m.title)+'</h2><p>'+html(m.description)+
     '</p><div class="table-wrap" tabindex="0" aria-label="资料统计表"><table><thead><tr>'+columns+
     '</tr></thead><tbody>'+table+'</tbody></table></div>'+chart+'</aside>';
 }
@@ -219,45 +219,44 @@ function essay(a, task, review) {
   const transcription=review?
     '<details class="reference"><summary>评分所用文字</summary><p class="draft">'+(answer?lines(answer):"暂未生成")+'</p></details>':
     '<details class="reference transcription"><summary>识别与校对</summary>'+
-    '<div class="import-line"><button class="button secondary" data-recognize>识别本题手写</button>'+
-    '<button class="button secondary" data-import-answer>导入文字</button></div>'+
+    '<div class="import-line"><button class="button secondary" data-recognize>识别本题手写</button></div>'+
     '<label for="essay-answer" class="editor-label">校对文字 <span id="word-count">'+charCount(answer)+' / '+task.max+
     ' 字</span></label><textarea id="essay-answer" maxlength="5000" spellcheck="false" placeholder="识别结果将在这里显示">'+
     html(answer)+'</textarea><label class="ink-touch"><input type="checkbox" id="use-transcription" '+
     (a.textOverrides?.[task.id]?"checked":"")+'> 评分采用已校对文字</label>'+
-    '<p class="tiny muted">也可粘贴 Wellnote 转成的文字。继续改动原笔迹后会恢复自动识别。</p>'+
-    '<input id="answer-file" type="file" accept=".txt,text/plain" hidden></details>';
-  const reference=review?'<details class="reference"><summary>参考作答与评分要点</summary><p>'+lines(task.model)+
+    '<p class="tiny muted">改动原笔迹后，交卷时会重新识别。</p></details>';
+  const reference=review?'<details class="reference" open><summary>参考作答与评分要点</summary><p>'+lines(task.model)+
     '</p><h4>评分要点</h4><p>'+html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>':"";
-  return '<section class="question paper-sheet essay-sheet"><p class="label">申论 · '+task.points+' 分</p><h2 id="question-title" tabindex="-1">第 '+
-    task.id+' 题</h2><p class="stem">'+html(task.prompt)+'</p><p class="muted">'+html(task.instructions)+'</p>'+
-    (!review||a.inkDrafts?.[task.id]?'<section class="ink-pad"><h3>'+ (review?"原始手写答卷":"方格答题纸") +'</h3></section>':"")+
+  return '<section class="question paper-sheet essay-sheet readable-sheet"><h2 id="question-title" tabindex="-1">第 '+
+    task.id+' 题 <small>'+task.points+' 分</small></h2><p class="stem">'+html(task.prompt)+'</p><p class="essay-instructions">'+html(task.instructions)+'</p>'+
+    (!review||a.inkDrafts?.[task.id]?'<section class="ink-pad" data-ink-task="'+task.id+'"><h3>'+ (review?"原始手写答卷":"方格答题纸") +'</h3></section>':"")+
     transcription+evaluation+reference+'</section>';
 }
 
 function examBook(a, bank) {
+  const review=a.submittedAt!==null;
   const isEssay=a.section==="essay";
   const list=itemList(bank,a.section);
   const pages=window.XiangPaper.pages(bank,a.section).length;
   if (!pages) return null;
   const total=pages+(isEssay?list.length:0);
-  const position=Math.min(a.bookPage||(isEssay?1:window.XiangPaper.pageForChoice(bank,a.current)),total);
-  const progress='<div class="paper-progress"><span id="paper-progress">'+totalAnswered(a)+' / '+list.length+
-    ' 已作答</span><span>'+(isEssay?"翻至作答页，直接在题目下用笔书写。":(bank.choiceBlanks?"点开每题旁的括号，选择 A–D。":"直接点选原卷题目中的 A–D。"))+'</span></div>';
-  const view=position<=pages?window.XiangPaper.pageView(a,bank,position):
-    essay(a,list[position-pages-1],false);
+  const current=review?a.reviewPage||(isEssay?pages+1:1):a.bookPage||(isEssay?1:window.XiangPaper.pageForChoice(bank,a.current));
+  const position=Math.min(current,total);
+  const progress=review?"":'<div class="paper-progress"><span id="paper-progress">'+totalAnswered(a)+' / '+list.length+
+    ' 已作答</span><span>'+(isEssay?"翻到题目下方用笔书写。":"点开题干括号选择 A–D。")+'</span></div>';
+  const view=position<=pages?window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true)):
+    essay(a,list[position-pages-1],review);
   const pager=window.XiangPaper.pager(position,total);
-  return '<div class="book-heading">'+link("← 试卷","paper",a.paper.id,"back-link")+'<h1>'+sections[a.section].title+
-    '</h1>'+
-    '<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
-    '<button class="button primary" data-submit>交卷</button></div></div>'+progress+pager+view+pager;
+  const back=review?link("← 成绩","result",a.id,"back-link"):link("← 试卷","paper",a.paper.id,"back-link");
+  const actions=review?"":'<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
+    '<button class="button primary" data-submit>交卷</button></div>';
+  return '<div class="book-heading">'+back+'<h1>'+sections[a.section].title+(review?"复盘":"")+'</h1>'+
+    actions+'</div>'+progress+pager+view+pager;
 }
 
 function exam(a, bank) {
-  if (a.submittedAt===null) {
-    const formal=examBook(a,bank);
-    if (formal) return formal;
-  }
+  const formal=examBook(a,bank);
+  if (formal) return formal;
   const list=itemList(bank,a.section);
   const question=list[a.current-1]||list[0];
   const review=a.submittedAt!==null;
@@ -330,7 +329,7 @@ async function render(focus=false) {
         await finish(attempt,bank);
         return;
       }
-      presentedBank=attempt.submittedAt===null?await examLayout(attempt,bank):bank;
+      presentedBank=screen==="exam"?await examLayout(attempt,bank):bank;
       view=screen==="exam"||attempt.submittedAt===null?exam(attempt,presentedBank):results(attempt,bank);
     } else if (screen==="paper") view=await paperView(id);
     else if (screen==="history") view=historyView();
@@ -343,17 +342,26 @@ async function render(focus=false) {
   const ink=app.querySelector(".ink-pad");
   if (ink) {
     const target=currentAttempt();
-    const paperPages=window.XiangPaper.pages(presentedBank,"essay").length;
-    const number=target.submittedAt===null && target.bookPage>paperPages ? target.bookPage-paperPages : target.current;
+    const number=Number(ink.dataset.inkTask);
     const task=presentedBank.essay.tasks[number-1];
     window.XiangInk.mount(ink,target.id+"/"+number,{
       readOnly:target.submittedAt!==null,canWrite:()=>target.submittedAt===null&&Date.now()<target.deadline,
       pageLimit:Math.ceil(task.max/320)+1, notice:flash,saved:hasInk=>{
         (target.inkDrafts??={})[number]=hasInk;
+        const edits=target.inkEdits??={};
+        edits[number]=(edits[number]||0)+1;
         if (target.textOverrides) delete target.textOverrides[number];
+        const stale=target.previewTexts?.[number]===target.answers[number]&&
+          Object.hasOwn(target.previewTexts||{},number);
+        if (target.previewTexts) delete target.previewTexts[number];
+        if (stale) delete target.answers[number];
         if (currentAttempt()?.id===target.id && target.current===number) {
           const useText=app.querySelector("#use-transcription");
           if(useText) useText.checked=false;
+          if(stale) {
+            app.querySelector("#essay-answer").value="";
+            app.querySelector("#word-count").textContent="0 / "+task.max+" 字";
+          }
           updateProgress(target);
         }
         save();
@@ -473,6 +481,7 @@ async function previewInk(a,button) {
   const id=a.current;
   if (!a.inkDrafts?.[id]) return flash("请先在方格答题纸书写。");
   if (!await confirm("识别本题手写","将本题笔迹图片发给 Cloudflare 识别成文字，你可以校对结果。","开始识别")) return;
+  const version=a.inkEdits?.[id];
   button.disabled=true;
   try {
     const endpoint=await endpointConfig();
@@ -480,9 +489,11 @@ async function previewInk(a,button) {
     endpoint.pathname=endpoint.pathname.slice(0,-6)+"/recognize";
     const data=await sendGrading(endpoint,a,{[id]:await readInk(a,id)});
     if (currentAttempt()?.id!==a.id || a.current!==id || a.submittedAt!==null) return;
+    if (version!==a.inkEdits?.[id]) return flash("笔迹已改动，请重新识别。");
     const value=data.transcriptions?.[id];
     if (typeof value!=="string" || !value.trim()) throw new Error("手写识别未返回文字。");
     const editor=app.querySelector("#essay-answer");
+    (a.previewTexts??={})[id]=value;
     editor.value=value;
     editor.dispatchEvent(new Event("input",{bubbles:true}));
     flash("识别完成。校对后可勾选采用文字。");
@@ -581,7 +592,7 @@ async function restore(input) {
 document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
-  const {start,id,download,restart,jump,material,letter,grade,bookPage,inlineId}=button.dataset;
+  const {start,id,download,restart,jump,material,letter,grade,bookPage}=button.dataset;
   if (button.id==="refresh") {
     await updateCatalog(true);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
@@ -610,7 +621,6 @@ document.addEventListener("click",async event=>{
   }
   if (button.hasAttribute("data-export")) return downloadBackup();
   if (button.hasAttribute("data-import")) return app.querySelector("#backup-file").click();
-  if (button.hasAttribute("data-import-answer")) return app.querySelector("#answer-file").click();
   if (grade) {
     const a=findAttempt(grade);
     if (!a) return;
@@ -657,27 +667,19 @@ document.addEventListener("click",async event=>{
   const bank=packs.get(keyOf(a.paper));
   if (!bank) return;
   if (a.submittedAt===null && Date.now()>=a.deadline) return finish(a,bank);
-  if (bookPage && a.submittedAt===null) {
+  if (bookPage) {
     const pages=window.XiangPaper.pages(examLayouts.get(bank)||bank,a.section).length;
     const total=pages+(a.section==="essay"?bank.essay.tasks.length:0);
     const page=Number(bookPage);
     if (page>=1&&page<=total) {
-      a.bookPage=page;
-      if (a.section==="essay"&&page>pages) a.current=page-pages;
+      if (a.submittedAt!==null) a.reviewPage=page;
+      else {
+        a.bookPage=page;
+        if (a.section==="essay"&&page>pages) a.current=page-pages;
+      }
       save();await render();window.scrollTo(0,0);
     }
     return;
-  }
-  if (inlineId && a.submittedAt===null && /^[A-D]$/.test(letter) && bank.questions[+inlineId-1]) {
-    const next=a.answers[inlineId]===letter?null:letter;
-    if(next) a.answers[inlineId]=next; else delete a.answers[inlineId];
-    a.current=Number(inlineId);
-    app.querySelectorAll('[data-inline-id="'+inlineId+'"]').forEach(option=>{
-      const selected=option.dataset.letter===next;
-      option.classList.toggle("chosen",selected);
-      option.setAttribute("aria-pressed",String(selected));
-    });
-    updateProgress(a); save(); return;
   }
   if (button.hasAttribute("data-recognize") && a.submittedAt===null) return previewInk(a,button);
   if (material) {
@@ -750,23 +752,6 @@ app.addEventListener("change",async event=>{
     save();
     return;
   }
-  if (file.id!=="answer-file" || !file.files[0]) return;
-  const active=currentAttempt();
-  const number=active?.current;
-  try {
-    if (file.files[0].size>24000) throw new Error("文本文件超过单题容量。");
-    const bytes=await file.files[0].arrayBuffer();
-    const text=new TextDecoder("utf-8",{fatal:true}).decode(bytes).trim();
-    if (active!==currentAttempt() || active?.current!==number || active.submittedAt!==null || Date.now()>=active.deadline) return;
-    if (!text) throw new Error("文本文件没有内容。");
-    const editor=app.querySelector("#essay-answer");
-    const joined=editor.value+(editor.value?"\n":"")+text;
-    if (joined.length>5000) throw new Error("追加后超过单题容量。");
-    editor.value=joined;
-    editor.dispatchEvent(new Event("input",{bubbles:true}));
-    flash("文本已追加，请校对识别结果。");
-  } catch (error) {flash(error instanceof TypeError?"请选择 UTF-8 文本文件。":error.message);}
-  finally {file.value="";}
 });
 document.querySelector(".skip-link").addEventListener("click",event=>{event.preventDefault();app.focus();});
 window.addEventListener("hashchange",()=>render(true));

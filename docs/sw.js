@@ -1,4 +1,4 @@
-const CACHE = "xiang-exam-shell-v7";
+const CACHE = "xiang-exam-shell-v8";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SHELL = [
   ENTRY, "./styles.css", "./core.js", "./pen.js", "./paper.js", "./app.js", "./manifest.webmanifest",

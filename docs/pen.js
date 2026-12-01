@@ -33,6 +33,12 @@ function drawLine(ctx,from,to) {
   ctx.lineTo(to[0]+(from===to?.01:0),to[1]);
   ctx.stroke();
 }
+function nearStroke(point,from,to,radius) {
+  const x=to[0]-from[0], y=to[1]-from[1];
+  const length=x*x+y*y;
+  const along=length?Math.min(1,Math.max(0,((point[0]-from[0])*x+(point[1]-from[1])*y)/length)):0;
+  return Math.hypot(point[0]-from[0]-along*x,point[1]-from[1]-along*y)<=radius;
+}
 function paintPage(ctx,page,grid) {
   ctx.fillStyle="#ffffff";
   ctx.fillRect(0,0,WIDTH,HEIGHT);
@@ -84,20 +90,29 @@ async function mount(details,key,options) {
   const readOnly=options.readOnly;
   const shell=document.createElement("div");
   shell.className="ink-area";
-  shell.innerHTML='<p class="tiny muted"></p><div class="ink-tools"><button type="button" class="button secondary ink-prev">上一页</button>'+
-    '<span class="ink-index"></span><button type="button" class="button secondary ink-next">下一页</button>'+
+  shell.innerHTML=(!readOnly?'<p class="tiny muted"></p>':"")+'<div class="ink-tools">'+
+    (!readOnly?'<div class="ink-modes" role="group" aria-label="书写工具">'+
+    '<button type="button" class="button secondary ink-pen" aria-pressed="true">笔</button>'+
+    '<button type="button" class="button secondary ink-eraser" aria-pressed="false">橡皮擦</button>'+
+    '<button type="button" class="button secondary ink-undo">撤销一笔</button></div>':"")+
+    '<button type="button" class="button secondary ink-prev" aria-label="手写板上一页">上一页</button>'+
+    '<span class="ink-index"></span><button type="button" class="button secondary ink-next" aria-label="手写板下一页">下一页</button>'+
     '<button type="button" class="button secondary ink-expand" aria-pressed="false">放大手写板</button>'+
     (!readOnly?'<button type="button" class="button secondary ink-add">加一页</button>'+
-    '<button type="button" class="button secondary ink-undo">撤销一笔</button><label class="ink-touch">'+
+    '<label class="ink-touch">'+
     '<input type="checkbox"> 允许触摸笔画</label>':"")+'</div>'+
     '<canvas width="'+WIDTH+'" height="'+HEIGHT+'" aria-label="手写笔迹答题纸"></canvas>'+
     '<button type="button" class="button secondary ink-export">保存本页手写图</button>';
-  shell.querySelector("p").textContent=iconText;
+  const hint=shell.querySelector("p");
+  if (hint) hint.textContent=iconText;
   details.append(shell);
 
   let draft;
   try { draft=await storage(key)||{pages:[[]],selected:0}; }
-  catch { shell.querySelector("p").textContent="本机笔迹存储不可用。可直接在作答框使用随手写。"; shell.querySelector(".ink-tools").hidden=true; return; }
+  catch {
+    shell.textContent=readOnly?"原笔迹暂时无法读取。":"本机笔迹存储不可用。可以在「识别与校对」里作答。";
+    return;
+  }
   if (!details.isConnected) return;
   const canvas=shell.querySelector("canvas");
   const ctx=canvas.getContext("2d");
@@ -113,9 +128,28 @@ async function mount(details,key,options) {
   details.addEventListener("keydown",event=>{if(event.key==="Escape") setExpanded(false);});
   const add=shell.querySelector(".ink-add");
   const undo=shell.querySelector(".ink-undo");
+  const pen=shell.querySelector(".ink-pen");
+  const eraser=shell.querySelector(".ink-eraser");
   const touch=shell.querySelector("input");
+  const history=new Map();
+  let tool="pen";
   let activeId=null;
   let stroke=null;
+  let beforeEdit=null;
+  let lastPoint=null;
+
+  function setTool(next) {
+    if (activeId!==null) return;
+    tool=next;
+    pen.setAttribute("aria-pressed",String(tool==="pen"));
+    eraser.setAttribute("aria-pressed",String(tool==="erase"));
+    canvas.dataset.tool=tool;
+  }
+  if (!readOnly) {
+    pen.onclick=()=>setTool("pen");
+    eraser.onclick=()=>setTool("erase");
+    setTool("pen");
+  }
 
   function persist(inkChanged=true) {
     const snapshot=structuredClone(draft);
@@ -137,7 +171,27 @@ async function mount(details,key,options) {
     prev.disabled=draft.selected===0;
     next.disabled=draft.selected===draft.pages.length-1;
     if (add) add.disabled=draft.pages.length>=options.pageLimit;
-    if (undo) undo.disabled=!draft.pages[draft.selected].length;
+    if (undo) undo.disabled=!history.get(draft.selected)?.length&&!draft.pages[draft.selected].length;
+  }
+  function remember(page) {
+    const edits=history.get(draft.selected)||[];
+    edits.push(page);
+    if (edits.length>50) edits.shift();
+    history.set(draft.selected,edits);
+  }
+  function eraseBetween(from,to) {
+    const page=draft.pages[draft.selected];
+    if (!page.length) return;
+    const radius=Math.max(10,14*WIDTH/canvas.getBoundingClientRect().width);
+    const steps=Math.max(1,Math.ceil(Math.hypot(to[0]-from[0],to[1]-from[1])/radius));
+    let remaining=page;
+    for (let i=0;i<=steps&&remaining.length;i++) {
+      const point=[from[0]+(to[0]-from[0])*i/steps,from[1]+(to[1]-from[1])*i/steps];
+      remaining=remaining.filter(line=>!line.some((end,index)=>nearStroke(point,line[Math.max(0,index-1)],end,radius)));
+    }
+    if (remaining.length===page.length) return;
+    draft.pages[draft.selected]=remaining;
+    paintPage(ctx,remaining,true);
   }
   function go(delta) {
     const target=draft.selected+delta;
@@ -156,7 +210,8 @@ async function mount(details,key,options) {
   };
   if (undo) undo.onclick=()=>{
     if(!options.canWrite() || activeId!==null) return;
-    draft.pages[draft.selected].pop();
+    const old=history.get(draft.selected)?.pop();
+    draft.pages[draft.selected]=old||draft.pages[draft.selected].slice(0,-1);
     persist();paint();
   };
   shell.querySelector(".ink-export").onclick=()=>{
@@ -174,23 +229,36 @@ async function mount(details,key,options) {
       event.preventDefault();
       activeId=event.pointerId;
       canvas.setPointerCapture(activeId);
-      const first=point(event);
-      stroke=[first];
-      drawLine(ctx,first,first);
+      lastPoint=point(event);
+      beforeEdit=draft.pages[draft.selected];
+      if (tool==="erase") eraseBetween(lastPoint,lastPoint);
+      else {
+        stroke=[lastPoint];
+        drawLine(ctx,lastPoint,lastPoint);
+      }
     });
     canvas.addEventListener("pointermove",event=>{
       if (event.pointerId!==activeId) return;
-      const nextPoint=point(event), previous=stroke.at(-1);
+      const nextPoint=point(event), previous=lastPoint;
       if (nextPoint[0]===previous[0] && nextPoint[1]===previous[1]) return;
-      drawLine(ctx,previous,nextPoint);
-      stroke.push(nextPoint);
+      lastPoint=nextPoint;
+      if (tool==="erase") eraseBetween(previous,nextPoint);
+      else {
+        drawLine(ctx,previous,nextPoint);
+        stroke.push(nextPoint);
+      }
     });
     const end=event=>{
       if(event.pointerId!==activeId) return;
-      draft.pages[draft.selected].push(stroke);
+      if (stroke) draft.pages[draft.selected]=[...beforeEdit,stroke];
+      const changed=beforeEdit!==draft.pages[draft.selected];
+      if (changed) remember(beforeEdit);
       activeId=null;
       stroke=null;
-      persist();paint();
+      beforeEdit=null;
+      lastPoint=null;
+      if (changed) persist();
+      paint();
     };
     canvas.addEventListener("pointerup",end);
     canvas.addEventListener("pointercancel",end);
