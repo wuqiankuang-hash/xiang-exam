@@ -1150,7 +1150,7 @@ app.addEventListener("change",async event=>{
   }
 });
 document.querySelector(".skip-link").addEventListener("click",event=>{event.preventDefault();app.focus();});
-window.addEventListener("hashchange",()=>render(true));
+window.addEventListener("hashchange",async()=>{ await openPersonalLink(); await render(true); });
 window.addEventListener("online",()=>{
   tried.clear();
   attempts.forEach(a=>offerGrade(a));
@@ -1170,7 +1170,35 @@ window.addEventListener("storage",event=>{
 });
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){timer();expiredAttempts();}});
 
+async function openPersonalLink() {
+  if (location.hash.startsWith("#open-personal/")) {
+    const secret=location.hash.slice("#open-personal/".length);
+    history.replaceState(null,"","#hall");
+    try {
+      if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("个人试卷链接不完整。");
+      app.textContent="正在打开五套个人模拟卷…";
+      await updateCatalog();
+      const personal=published.filter(p=>p.sealed===true && p.id.startsWith("personal-"));
+      if (!personal.length) throw new Error("五套试卷的目录尚未就绪，请稍后再打开个人链接。");
+      const keyBytes=Uint8Array.from(secret.match(/../g),s=>parseInt(s,16));
+      const key=await crypto.subtle.importKey("raw",keyBytes,"AES-GCM",false,["decrypt"]);
+      const pending=[];
+      for (const p of personal) {
+        const existing=privatePapers().find(s=>s.id===p.id&&s.sha256===p.sha256);
+        if (existing && await (await caches.open("xiang-exam-paper-versions")).match(p.path)) continue;
+        app.textContent="正在打开「"+p.title+"」…";
+        const reply=await fetch(p.path.replace(/\.json$/,".pack"));
+        if (!reply.ok) throw new Error("试卷尚未下载，请联网后重开个人链接。");
+        const bytes=new Uint8Array(await reply.arrayBuffer());
+        const content=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12)},key,bytes.slice(12));
+        pending.push(JSON.parse(new TextDecoder().decode(content)));
+      }
+      if (pending.length) await importPapers(new Blob([JSON.stringify({format:"xiang-exam-private-v1",papers:pending})]));
+    } catch (error) { flash(error.name==="OperationError"?"个人链接无法解锁这批试卷。":error.message); }
+  }
+}
 async function init() {
+  await openPersonalLink();
   const activePaper=currentAttempt()?.paper;
   const missingLayout=activePaper && !catalog.some(p=>p.id===activePaper.id &&
     (p.version===activePaper.version && p.layoutFor!==undefined || p.layoutFor?.includes(activePaper.version)));

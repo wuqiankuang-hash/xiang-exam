@@ -46,11 +46,18 @@ function endWriting(canvas,pointerId) {
     document.documentElement.classList.remove("ink-stroke-active");
   },SELECTION_GRACE_MS);
 }
-for (const type of ["selectstart","contextmenu","dragstart"]) document.addEventListener(type,event=>{
-  if (lockedSelection()) cancelNativeAction(event);
+const textField="textarea,input:not([type]),input:is([type=text],[type=search],[type=number],[type=email],[type=url],[type=password]),[contenteditable=true],[contenteditable=plaintext-only]";
+function isTextField(node) {
+  return (node?.nodeType===1?node:node?.parentElement)?.closest(textField);
+}
+for (const type of ["selectstart","dragstart","contextmenu"]) document.addEventListener(type,event=>{
+  if (lockedSelection() || type==="contextmenu" || !isTextField(event.target)) cancelNativeAction(event);
 },true);
 document.addEventListener("selectionchange",()=>{
-  if (lockedSelection()) clearPageSelection();
+  const selection=window.getSelection();
+  if (lockedSelection() || (selection && !selection.isCollapsed &&
+      (!isTextField(selection.anchorNode) || !isTextField(selection.focusNode)) &&
+      !isTextField(document.activeElement))) clearPageSelection();
 });
 for (const type of ["pointerup","pointercancel","lostpointercapture"]) document.addEventListener(type,event=>{
   if (writingGesture?.pointerId===event.pointerId) writingGesture.finish(event);
