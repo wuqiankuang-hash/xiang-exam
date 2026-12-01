@@ -310,3 +310,9 @@ dialog::backdrop { background:#102b20a6 }
   .book-options:not(.long-options) {grid-template-columns:repeat(2,minmax(0,1fr))}
   .book-question {grid-template-columns:1.95em minmax(0,1fr);margin-bottom:20px}
 }
+.import-paper-file {margin-block:1rem;cursor:pointer;}
+.import-paper-file:focus-within {outline:2px solid currentColor;}
+.question-source {font-size:.82em;color:#515d57;line-height:1.45;margin:.5em 0 1em;}
+.question-source a {color:inherit;text-underline-offset:2px;}
+.book-data-image {display:block;max-width:100%;height:auto;margin:.6em auto;}
+.book-stem,.book-options li,.book-analysis dd {white-space:pre-line;}

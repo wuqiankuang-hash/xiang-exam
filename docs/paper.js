@@ -3,6 +3,7 @@
 const html=s=>String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const chapterNumbers=["一","二","三","四","五","六","七","八"];
 function pages(bank, section) {
+  if (bank.paperFormat==="text-pages-v1" && section==="objective") return bank.choiceBlanks || [];
   return bank.book?.[section]||[];
 }
 function pageForChoice(bank,id) {
@@ -23,6 +24,11 @@ function dropdown(attempt,id) {
     '<option value=""> </option>'+Array.from("ABCD",letter=>'<option value="'+letter+'"'+
       (current===letter?" selected":"")+'>'+letter+'</option>').join("")+
     '</select><span aria-hidden="true">）</span></label>';
+}
+function sourceLine(item) {
+  const s=item.source;
+  if (!s || typeof s.label!=="string" || typeof s.url!=="string" || !s.url.startsWith("https://")) return "";
+  return '<p class="question-source">题源　<a href="'+html(s.url)+'" target="_blank" rel="noopener noreferrer">'+html(s.label)+'</a>　'+html(s.locator)+'</p>';
 }
 function answerReview(attempt,q) {
   return '<p class="book-response">你的作答 '+(html(attempt.answers[q.id])||"未作答")+'</p>'+
@@ -49,7 +55,7 @@ function objectiveText(attempt,bank,position,anchors,materialView) {
     return heading+material+'<section class="book-question" aria-label="第 '+id+' 题">'+
       '<span class="book-number" aria-hidden="true">'+id+'.</span><div class="book-question-body">'+
       '<p class="book-stem">'+html(q.stem)+(review?"":" "+dropdown(attempt,id))+'</p>'+diagram+
-      '<ul class="book-options'+optionStyle+'">'+optionsList+'</ul>'+
+      '<ul class="book-options'+optionStyle+'">'+optionsList+'</ul>'+sourceLine(q)+
       (review?answerReview(attempt,q):"")+'</div></section>';
   }).join("");
   return '<article class="paper-sheet readable-sheet" aria-label="行测试卷第 '+position+' 页">'+
@@ -66,5 +72,5 @@ function pageView(attempt,bank,position,materialView) {
   return '<figure class="paper-sheet book-sheet"><img src="'+image+'" alt="原版'+
     (section==="essay"?"申论":"行测")+'试卷第 '+position+' 页"></figure>';
 }
-window.XiangPaper={pages,pageForChoice,pager,pageView};
+window.XiangPaper={pages,pageForChoice,pager,pageView,sourceLine};
 })();
