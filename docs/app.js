@@ -11,6 +11,7 @@ const notice = document.querySelector("#notice");
 const updates = document.querySelector("#updates");
 const attemptsKey = "xiang-exam-attempts-v1";
 const catalogKey = "xiang-exam-catalog-v1";
+const selectedPapersKey = "xiang-exam-selected-papers-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const packs = new Map();
@@ -53,6 +54,11 @@ const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) 
   (p.print===undefined || p.print && ["exam","solutions"].every(kind=>
     p.print[kind]==="papers/"+p.id+".v"+p.version+"."+kind+".pdf")) &&
   p.path==="papers/"+p.id+".v"+p.version+".json";
+function readSelectedPapers() {
+  const stored=read(selectedPapersKey,[]);
+  return Array.isArray(stored)?stored.filter(validPaper):[];
+}
+let selectedPapers=readSelectedPapers();
 const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
   Array.isArray(b.modules) && Array.isArray(b.materials) && Array.isArray(b.essay?.materials) &&
@@ -129,6 +135,8 @@ function route() {
   return { screen:["hall","paper","exam","result","history"].includes(screen)?screen:"hall",id };
 }
 const findAttempt = id => attempts.find(item=>item.id===id);
+const findPaper = id => catalog.find(p=>p.id===id)||selectedPapers.find(p=>p.id===id)||
+  attempts.find(a=>a.paper.id===id)?.paper;
 const currentAttempt = () => route().screen==="exam" ? findAttempt(route().id) : null;
 const answeredIds = attempt => new Set([
   ...Object.entries(attempt.answers).filter(([,text])=>text.trim()).map(([id])=>id),
@@ -149,36 +157,32 @@ function hall() {
     '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
     '<div class="paper-usage"><span class="state'+(used.has(p.id)?'':' unused')+'">'+(used.has(p.id)?'已使用':'未使用')+'</span>'+
     (used.has(p.id)?'<button class="text-link mark-unused" data-unused="'+p.id+'">标为未使用</button>':'')+'</div></div>'+
-    link("选择此卷 →","paper",p.id)+'</article>').join("");
+    '<button class="button primary" data-select-paper="'+p.id+'">使用此卷</button></article>').join("");
   return '<h1 class="visually-hidden">试卷大厅</h1><div class="paper-list">'+
     (rows||'<div class="empty">试卷目录暂不可用。首次使用请联网后点「检查更新」。</div>')+'</div>';
 }
 
 const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
 
-async function paperView(id) {
-  const paper = catalog.find(p=>p.id===id);
-  if (!paper) throw new Error("试卷暂不可用");
-  const downloaded = !!await getPack(paper);
-  const cards = Object.entries(sections).map(([section,meta])=>{
-    const history=otherAttempts(attempts,id,section);
-    const ongoing=history.find(item=>item.submittedAt===null);
-    const last=history.find(item=>item.submittedAt!==null);
-    const text=section==="objective"?"交卷后在本机即时判分":"交卷后按评分细则 AI 估分";
-    const start=ongoing?link("继续考试","exam",ongoing.id)+restartButton(ongoing.id):
-      '<button class="button primary" data-start="'+section+'" data-id="'+id+'">'+(last?"重考此科":"开始"+meta.short)+'</button>';
-    return '<section class="panel section-card"><p class="label">'+meta.minutes+' 分钟</p><h2>'+meta.title+
-      '</h2><p class="muted">'+text+'</p><div class="actions">'+start+
-      '<button class="button secondary" data-manual-paper="'+id+'" data-manual-section="'+section+'">录入'+meta.short+'成绩</button>'+
-      (last?link("上次成绩","result",last.id,"text-link"):"")+'</div></section>';
-  }).join("");
-  return link("← 试卷大厅","hall","","back-link")+heading(paper.title,"行测、申论分别计时和交卷。",paper.subtitle)+
-    '<div class="paper-meta"><span class="state">V'+html(paper.version)+'</span><span>'+html(paper.released)+
-    '</span><span>'+(downloaded?"已下载，可离线开考":"首次开考自动下载")+'</span>'+
-    (downloaded?"":'<button class="button secondary" data-download="'+id+'">下载整卷</button>')+'</div>'+
-    (paper.print?'<div class="print-links"><a class="button primary" href="./'+html(paper.print.exam)+'" download="2027湖南省考-手写试题册.pdf">下载试题册 PDF</a>'+
-      '<a class="button secondary" href="./'+html(paper.print.solutions)+'" download="2027湖南省考-参考答案与解析.pdf">下载答案解析 PDF</a></div>':"")+
-    '<div class="two-col">'+cards+'</div><section class="panel release"><h2>版本说明</h2><p>'+html(paper.notes)+'</p></section>';
+function selectPaper(id,replace=false) {
+  const paper=findPaper(id);
+  if (paper) {
+    const next=[paper,...readSelectedPapers().filter(p=>p.id!==id)];
+    selectedPapers=next;
+    try {
+      localStorage.setItem(selectedPapersKey,JSON.stringify(next));
+    } catch { flash("选卷无法保存到本机。"); }
+  } else flash("试卷暂不可用。");
+  if (replace) location.replace(url("history"));
+  else if (paper) go("history");
+}
+
+function historyFiles(paper) {
+  return '<details class="history-files"><summary>试卷文件</summary><div class="history-actions">'+
+    '<button class="button secondary" data-download="'+html(paper.id)+'">下载整卷供离线使用</button>'+
+    (paper.print?'<a class="button secondary" href="./'+html(paper.print.exam)+'" download="2027湖南省考-手写试题册.pdf">下载试题册 PDF</a>'+
+      '<a class="button secondary" href="./'+html(paper.print.solutions)+'" download="2027湖南省考-参考答案与解析.pdf">下载答案解析 PDF</a>':"")+
+    '</div></details>';
 }
 
 function materialView(bank, id, paper=false) {
@@ -334,30 +338,38 @@ function results(a, bank) {
 
 function historyView() {
   const sorted=attempts.slice().sort((a,b)=>b.startedAt-a.startedAt);
-  const byPaper=new Map();
+  const byPaper=new Map(selectedPapers.map(paper=>[paper.id,{paper,latest:new Map()}]));
   for (const attempt of sorted) {
-    const {id,title}=attempt.paper;
-    if (!byPaper.has(id)) byPaper.set(id,{title,latest:new Map()});
+    const {paper}=attempt;
+    const {id}=paper;
+    if (!byPaper.has(id)) byPaper.set(id,{paper,latest:new Map()});
     const {latest}=byPaper.get(id);
     if (!latest.has(attempt.section)) latest.set(attempt.section,attempt);
   }
-  const record=a=>'<div class="history-record"><div class="history-record-meta"><span class="muted">'+
+  const record=a=>'<div class="history-record-meta"><span class="muted">'+
     date(a.submittedAt||a.startedAt)+' · V'+html(a.paper.version)+'</span><span class="state">'+(a.submittedAt===null?"进行中":hasManualScore(a)?
       "手动成绩 · "+printManualScore(a.manualScore)+" 分":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
-    '</span></div><div class="history-actions">'+link(a.submittedAt===null?"继续考试":"查看成绩",a.submittedAt===null?"exam":"result",a.id,"button secondary")+
-    restartButton(a.id)+'<button class="button delete-record" data-delete-attempt="'+html(a.id)+'">删除记录</button></div></div>';
-  const cards=Array.from(byPaper,([id,{title,latest}])=>{
+    '</span></div>';
+  const cards=Array.from(byPaper,([id,{paper,latest}])=>{
+    const activePaper=catalog.find(p=>p.id===id)||paper;
     const titleId="history-paper-"+html(id);
     const subjects=Object.entries(sections).map(([section,meta])=>{
       const subjectId=titleId+"-"+section;
       const attempt=latest.get(section);
+      const inProgress=attempt?.submittedAt===null;
+      const start=attempt?link(inProgress?"继续考试":"查看成绩",inProgress?"exam":"result",attempt.id,"button secondary")+restartButton(attempt.id):
+        '<button class="button primary" data-start="'+section+'" data-id="'+html(id)+'">开始'+meta.short+'</button>';
+      const actions='<div class="history-actions">'+start+
+        '<button class="button secondary" data-manual-paper="'+html(id)+'" data-manual-section="'+section+'">录入'+meta.short+'成绩</button>'+
+        (attempt?'<button class="button delete-record" data-delete-attempt="'+html(attempt.id)+'">删除记录</button>':"")+
+        '</div>';
       return '<section class="history-subject" data-section="'+section+'" aria-labelledby="'+subjectId+'">'+
         '<h3 id="'+subjectId+'">'+meta.short+'</h3>'+
-        (attempt?record(attempt):'<p class="muted">暂无'+meta.short+'记录</p>')+'</section>';
+        (attempt?'<div class="history-record">'+record(attempt)+actions+'</div>':actions)+'</section>';
     }).join("");
     return '<article class="history-paper" aria-labelledby="'+titleId+'">'+
-      '<header class="history-paper-title"><h2 id="'+titleId+'">'+html(title)+'</h2></header>'+
-      '<div class="history-subjects">'+subjects+'</div></article>';
+      '<header class="history-paper-title"><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2></header>'+
+      '<div class="history-subjects">'+subjects+'</div>'+historyFiles(activePaper)+'</article>';
   }).join("");
   return heading("考试记录")+'<div class="paper-list">'+(cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
     '<div class="backup"><button class="button secondary" data-export>导出备份</button>'+
@@ -368,6 +380,7 @@ function historyView() {
 async function render(focus=false) {
   const token=++revision;
   const {screen,id}=route();
+  if (screen==="paper") return selectPaper(id,true);
   for (const item of document.querySelectorAll("[data-nav]")) {
     if (item.dataset.nav===(["result","history"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
     else item.removeAttribute("aria-current");
@@ -384,8 +397,7 @@ async function render(focus=false) {
       }
       presentedBank=screen==="exam"?await examLayout(attempt,bank):bank;
       view=screen==="exam"||attempt.submittedAt===null?exam(attempt,presentedBank):results(attempt,bank);
-    } else if (screen==="paper") view=await paperView(id);
-    else if (screen==="history") view=historyView();
+    } else if (screen==="history") view=historyView();
     else view=hall();
   } catch (error) {
     view='<div class="empty">'+html(error.message)+'。 <a href="#hall">返回试卷大厅</a></div>';
@@ -712,11 +724,11 @@ async function restore(input) {
 document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
-  const {start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
+  const {selectPaper:selection,start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
   if (button.id==="refresh") {
     await updateCatalog(true);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
-    if (["hall","paper"].includes(route().screen)) render();
+    if (["hall","history"].includes(route().screen)) render();
     return;
   }
   if (button.hasAttribute("data-update") && updateReady) {
@@ -731,8 +743,9 @@ document.addEventListener("click",async event=>{
     }
     return;
   }
+  if (selection) return selectPaper(selection);
   if (button.dataset.deleteAttempt) return removeAttempt(button.dataset.deleteAttempt);
-  if (button.dataset.manualPaper) return openScoreEntry(catalog.find(p=>p.id===button.dataset.manualPaper),button.dataset.manualSection);
+  if (button.dataset.manualPaper) return openScoreEntry(findPaper(button.dataset.manualPaper),button.dataset.manualSection);
   if (button.dataset.manualResult) {
     const attempt=findAttempt(button.dataset.manualResult);
     if (attempt&&attempt.submittedAt!==null) openScoreEntry(attempt.paper,attempt.section,attempt);
@@ -763,7 +776,7 @@ document.addEventListener("click",async event=>{
     const original=restart?findAttempt(restart):null;
     if (restart && !original) return;
     const section=original?.section||start;
-    const paper=catalog.find(p=>p.id===(original?.paper.id||id||download))||original?.paper;
+    const paper=original?catalog.find(p=>p.id===original.paper.id)||original.paper:findPaper(id||download);
     if (!paper) return;
     busy=true;
     button.disabled=true;
@@ -774,7 +787,7 @@ document.addEventListener("click",async event=>{
       const existing=otherAttempts(attempts,paper.id,section).find(a=>a.submittedAt===null);
       if (existing && !restart) return go("exam",existing.id);
       const isEssay=section==="essay";
-      const message=(restart?"将新建一次考试。"+(original.submittedAt===null?"原考试可在考试记录继续。":"原成绩和答卷会保留。")+
+      const message=(restart?"将新建一次考试。原记录仍可随备份导出。"+
         (paper.version!==original.paper.version?"新考试使用当前发布的 V"+paper.version+" 试卷。":""):"")+
         "时长 "+sections[section].minutes+" 分钟，切到后台也会继续计时。"+
         (isEssay?" 请用纸笔作答并拍照。开始计时即同意交卷后（含到时自动交卷）将答卷照片和校对文字发给 Cloudflare 识别和评分。":"");
@@ -888,6 +901,10 @@ window.addEventListener("online",()=>{
 });
 window.addEventListener("storage",event=>{
   if (event.key===usageKey&&route().screen==="hall") render();
+  if (event.key===selectedPapersKey) {
+    selectedPapers=readSelectedPapers();
+    if (route().screen==="history") render();
+  }
   if (event.key===attemptsKey && !runningGrades.size) {
     attempts=read(attemptsKey,[]);
     render();
