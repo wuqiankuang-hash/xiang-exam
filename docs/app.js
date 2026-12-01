@@ -43,6 +43,8 @@ const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
 const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
   typeof p.title==="string" && typeof p.subtitle==="string" && Number.isInteger(p.objectiveCount) && Number.isInteger(p.essayCount) && /^[a-f0-9]{64}$/.test(p.sha256) &&
   (p.layoutFor===undefined || Array.isArray(p.layoutFor)&&p.layoutFor.every(version=>typeof version==="string"&&/^\d+\.\d+\.\d+$/.test(version))) &&
+  (p.print===undefined || p.print && ["exam","solutions"].every(kind=>
+    p.print[kind]==="papers/"+p.id+".v"+p.version+"."+kind+".pdf")) &&
   p.path==="papers/"+p.id+".v"+p.version+".json";
 const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
@@ -166,6 +168,8 @@ async function paperView(id) {
     '<div class="paper-meta"><span class="state">V'+html(paper.version)+'</span><span>'+html(paper.released)+
     '</span><span>'+(downloaded?"已下载，可离线开考":"首次开考自动下载")+'</span>'+
     (downloaded?"":'<button class="button secondary" data-download="'+id+'">下载整卷</button>')+'</div>'+
+    (paper.print?'<div class="print-links"><a class="button primary" href="./'+html(paper.print.exam)+'" download="2027湖南省考-手写试题册.pdf">下载试题册 PDF</a>'+
+      '<a class="button secondary" href="./'+html(paper.print.solutions)+'" download="2027湖南省考-参考答案与解析.pdf">下载答案解析 PDF</a></div>':"")+
     '<div class="two-col">'+cards+'</div><section class="panel release"><h2>版本说明</h2><p>'+html(paper.notes)+'</p></section>';
 }
 
