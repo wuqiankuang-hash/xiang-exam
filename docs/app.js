@@ -333,15 +333,34 @@ function results(a, bank) {
 }
 
 function historyView() {
-  const rows=attempts.slice().sort((a,b)=>b.startedAt-a.startedAt).map(a=>'<article class="history-row"><div class="history-info"><p class="label">'+
-    sections[a.section].short+' · V'+html(a.paper.version)+'</p><h3>'+html(a.paper.title)+'</h3><p class="muted">'+
-    date(a.submittedAt||a.startedAt)+'</p></div><span class="state">'+(a.submittedAt===null?"进行中":hasManualScore(a)?
+  const sorted=attempts.slice().sort((a,b)=>b.startedAt-a.startedAt);
+  const byPaper=new Map();
+  for (const attempt of sorted) {
+    const {id,title}=attempt.paper;
+    if (!byPaper.has(id)) byPaper.set(id,{title,latest:new Map()});
+    const {latest}=byPaper.get(id);
+    if (!latest.has(attempt.section)) latest.set(attempt.section,attempt);
+  }
+  const record=a=>'<div class="history-record"><div class="history-record-meta"><span class="muted">'+
+    date(a.submittedAt||a.startedAt)+' · V'+html(a.paper.version)+'</span><span class="state">'+(a.submittedAt===null?"进行中":hasManualScore(a)?
       "手动成绩 · "+printManualScore(a.manualScore)+" 分":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
-    '</span><div class="history-actions">'+link(a.submittedAt===null?"继续考试":"查看成绩",a.submittedAt===null?"exam":"result",a.id,"button secondary")+
-    restartButton(a.id)+'<button class="button delete-record" data-delete-attempt="'+html(a.id)+'">删除记录</button></div></article>').join("");
-  return heading("考试记录","在此查看进度、成绩与原卷解析。")+'<div class="paper-list">'+
-    (rows||'<div class="empty">还没有考试记录。<a href="#hall">前往试卷大厅</a></div>')+
-    '</div><div class="backup"><button class="button secondary" data-export>导出备份</button>'+
+    '</span></div><div class="history-actions">'+link(a.submittedAt===null?"继续考试":"查看成绩",a.submittedAt===null?"exam":"result",a.id,"button secondary")+
+    restartButton(a.id)+'<button class="button delete-record" data-delete-attempt="'+html(a.id)+'">删除记录</button></div></div>';
+  const cards=Array.from(byPaper,([id,{title,latest}])=>{
+    const titleId="history-paper-"+html(id);
+    const subjects=Object.entries(sections).map(([section,meta])=>{
+      const subjectId=titleId+"-"+section;
+      const attempt=latest.get(section);
+      return '<section class="history-subject" data-section="'+section+'" aria-labelledby="'+subjectId+'">'+
+        '<h3 id="'+subjectId+'">'+meta.short+'</h3>'+
+        (attempt?record(attempt):'<p class="muted">暂无'+meta.short+'记录</p>')+'</section>';
+    }).join("");
+    return '<article class="history-paper" aria-labelledby="'+titleId+'">'+
+      '<header class="history-paper-title"><h2 id="'+titleId+'">'+html(title)+'</h2></header>'+
+      '<div class="history-subjects">'+subjects+'</div></article>';
+  }).join("");
+  return heading("考试记录")+'<div class="paper-list">'+(cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
+    '<div class="backup"><button class="button secondary" data-export>导出备份</button>'+
     '<button class="button secondary" data-import>恢复备份</button>'+
     '<input type="file" hidden id="backup-file" accept=".json,application/json"></div>';
 }
