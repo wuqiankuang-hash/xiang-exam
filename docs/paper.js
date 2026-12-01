@@ -43,7 +43,7 @@ function objectiveText(attempt,bank,position,anchors,materialView) {
     const optionStyle=q.optionImages?" diagrams":options.some(([,value])=>value.length>12||value.includes("\n"))?" long-options":"";
     const diagram=q.image?'<img class="book-diagram" src="'+q.image+'" alt="第 '+id+' 题图形">':"";
     const optionsList=options.map(([letter,value])=>'<li><b>'+letter+'.</b> '+
-      (q.optionImages?'<img src="'+q.optionImages[letter]+'" alt="选项 '+letter+' 图形">':html(value))+'</li>').join("");
+      (q.optionImages?'<img src="'+q.optionImages[letter]+'" alt="选项 '+letter+' 图形">'+html(value):html(value))+'</li>').join("");
     const material=id>=101&&(id-101)%5===0?materialView(id):
       id>101&&index===0?'<details class="book-repeat"><summary>查看本组资料</summary>'+materialView(id)+'</details>':"";
     return heading+material+'<section class="book-question" aria-label="第 '+id+' 题">'+
