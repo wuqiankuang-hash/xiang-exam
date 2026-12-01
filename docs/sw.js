@@ -1,4 +1,4 @@
-const CACHE = "xiang-exam-shell-v32";
+const CACHE = "xiang-exam-shell-v33";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;

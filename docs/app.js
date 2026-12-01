@@ -242,31 +242,28 @@ const link = (caption,screen,id,classes="button primary") => '<a class="'+classe
 const heading = (title,detail,kicker="") => '<div class="page-heading">'+(kicker?'<p class="kicker">'+html(kicker)+'</p>':"")+
   "<h1>"+html(title)+"</h1>"+(detail?"<p>"+html(detail)+"</p>":"")+"</div>";
 
-function hall() {
-  const resetTimes=read(usageKey,{});
-  const submittedByPaper=new Map(Object.entries(read(deletedUsageKey,{})));
-  for (const a of attempts) {
-    const id=a.paper.id;
-    if (a.submittedAt!==null) submittedByPaper.set(id,Math.max(submittedByPaper.get(id)||0,a.submittedAt));
+function usedPaperTimes() {
+  const times=new Map(Object.entries(read(deletedUsageKey,{})));
+  const record=(id,time)=>times.set(id,Math.max(times.get(id)||0,time));
+  for (const p of selectedPapers) record(p.id,p.selectedAt||1);
+  for (const a of attempts) record(a.paper.id,a.submittedAt??a.startedAt);
+  for (const [id,reset] of Object.entries(read(usageKey,{}))) {
+    if ((times.get(id)||0)<=reset) times.delete(id);
   }
-  const selectedByPaper=new Map(selectedPapers.map(p=>[p.id,p.selectedAt??1]));
-  const rows = catalog.map(p=>{
-    const selectedAt=selectedByPaper.get(p.id)||0;
-    const submittedAt=submittedByPaper.get(p.id)||0;
-    const resetAt=resetTimes[p.id]||0;
-    const inUse=selectedAt>Math.max(submittedAt,resetAt);
-    const used=submittedAt>resetAt;
-    const label=inUse?"正在使用":used?"已使用":"未使用";
-    const stateClass=inUse?" in-use":used?"":" unused";
+  return times;
+}
+
+function hall() {
+  const used=usedPaperTimes();
+  const rows=catalog.filter(p=>!used.has(p.id)).map(p=>{
     return '<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
       '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
       '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
-      '<div class="paper-usage"><span class="state'+stateClass+'">'+label+'</span>'+
-      (used?'<button class="text-link mark-unused" data-unused="'+p.id+'">标为未使用</button>':'')+'</div></div>'+
+      '<div class="paper-usage"><span class="state unused">未使用</span></div></div>'+
       '<button class="button primary" data-select-paper="'+p.id+'">使用此卷</button></article>';
   }).join("");
   return '<h1 class="visually-hidden">试卷大厅</h1><div class="paper-list">'+
-    (rows||'<div class="empty">暂无试卷。可检查更新。</div>')+'</div>';
+    (rows||'<div class="empty">'+(catalog.length?"所有试卷均已使用":"暂无试卷。可检查更新。")+'</div>')+'</div>';
 }
 
 const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
@@ -274,11 +271,11 @@ const restartButton = id => '<button class="button secondary" data-restart="'+ht
 function selectPaper(id,replace=false) {
   const paper=findPaper(id);
   if (paper) {
-    const next=[{...paper,selectedAt:Date.now()},...readSelectedPapers().filter(p=>p.id!==id)];
-    selectedPapers=next;
+    const next=[{...paper,selectedAt:Math.max(Date.now(),(read(usageKey,{})[id]||0)+1)},...readSelectedPapers().filter(p=>p.id!==id)];
     try {
       localStorage.setItem(selectedPapersKey,JSON.stringify(next));
-    } catch { flash("选卷无法保存到本机。"); }
+      selectedPapers=next;
+    } catch { flash("选卷无法保存到本机。"); return; }
   } else flash("试卷暂不可用。");
   if (replace) location.replace(url("history"));
   else if (paper) go("history");
@@ -451,6 +448,10 @@ function results(a, bank) {
 function historyView() {
   const sorted=attempts.slice().sort((a,b)=>b.startedAt-a.startedAt);
   const byPaper=new Map(selectedPapers.filter(paper=>catalog.some(p=>p.id===paper.id)).map(paper=>[paper.id,{paper,latest:new Map()}]));
+  for (const id of usedPaperTimes().keys()) {
+    const paper=catalog.find(p=>p.id===id);
+    if (paper&&!byPaper.has(id)) byPaper.set(id,{paper,latest:new Map()});
+  }
   for (const attempt of sorted) {
     const {paper}=attempt;
     const {id}=paper;
@@ -638,53 +639,57 @@ async function clearAttemptMedia(records) {
   await window.XiangInk.deleteAttempts(essayIds);
 }
 
+async function deletePaperRecords(id, section) {
+  const records=attempts.filter(a=>a.paper.id===id&&(!section||a.section===section));
+  await clearAttemptMedia(records);
+  const removedIds=new Set(records.map(a=>a.id));
+  const remaining=attempts.filter(a=>!removedIds.has(a.id));
+  const release=!remaining.some(a=>a.paper.id===id);
+  if (release) {
+    const selected=readSelectedPapers().filter(p=>p.id!==id);
+    localStorage.setItem(selectedPapersKey,JSON.stringify(selected));
+    selectedPapers=selected;
+    for (const key of [deletedUsageKey,usageKey]) {
+      const values=read(key,{});
+      if (Object.hasOwn(values,id)) {
+        delete values[id];
+        localStorage.setItem(key,JSON.stringify(values));
+      }
+    }
+  }
+  localStorage.setItem(attemptsKey,JSON.stringify(remaining));
+  attempts=remaining;
+  if (release) go("hall");
+  else await render(true);
+}
+
 async function removePaperHistory(id) {
   const paper=findPaper(id);
   if (!paper || busy || dialog.open) return;
-  const records=attempts.filter(a=>a.paper.id===id);
-  const description=records.length?"将删除本机保存的本卷行测和申论作答、照片及成绩。":"将从考试记录移除这套试卷。";
+  const hasAnswers=attempts.some(a=>a.paper.id===id);
+  const description=hasAnswers?"将删除本机保存的本卷行测和申论作答、照片及成绩。":"将从考试记录移除这套试卷。";
   busy=true;
   try {
     if (!await confirm("删除试卷使用记录",paper.title+"。"+description+"可在试卷大厅重新选用此卷。","确认删除")) return;
-    await clearAttemptMedia(records);
-    const remainingSelection=readSelectedPapers().filter(p=>p.id!==id);
-    localStorage.setItem(selectedPapersKey,JSON.stringify(remainingSelection));
-    selectedPapers=remainingSelection;
-    const deletedUsage=read(deletedUsageKey,{});
-    if (Object.hasOwn(deletedUsage,id)) {
-      delete deletedUsage[id];
-      localStorage.setItem(deletedUsageKey,JSON.stringify(deletedUsage));
-    }
-    const removedIds=new Set(records.map(a=>a.id));
-    const remainingAttempts=attempts.filter(a=>!removedIds.has(a.id));
-    localStorage.setItem(attemptsKey,JSON.stringify(remainingAttempts));
-    attempts=remainingAttempts;
-    if (["history","hall"].includes(route().screen)) render(true);
+    await deletePaperRecords(id);
     flash("试卷使用记录已删除。");
   } catch { flash("未能完成使用记录删除，请重试。"); }
   finally { busy=false; }
 }
 
 async function removeAttempt(id) {
-  const original=findAttempt(id);
-  if (!original || dialog.open) return;
-  if (!await confirm("删除考试记录",paperTitle(original.paper)+" · "+sections[original.section].short+
-      "。确认后将从本设备删除这次考试的答卷、照片和成绩。","确认删除")) return;
-  const attempt=findAttempt(id);
-  if (!attempt) return;
+  const a=findAttempt(id);
+  if (!a || busy || dialog.open) return;
+  const keepsOther=attempts.some(other=>other.paper.id===a.paper.id&&other.section!==a.section);
+  const after=keepsOther?"另一科记录将保留。":"此卷将回到试卷大厅，可重新选用。";
+  busy=true;
   try {
-    if (attempt.submittedAt!==null) {
-      const history=read(deletedUsageKey,{});
-      history[attempt.paper.id]=Math.max(history[attempt.paper.id]||0,attempt.submittedAt);
-      localStorage.setItem(deletedUsageKey,JSON.stringify(history));
-    }
-    await clearAttemptMedia([attempt]);
-    const previous=attempts;
-    attempts=attempts.filter(a=>a.id!==id);
-    if (!save()) { attempts=previous; return; }
-    if (route().screen==="history") render();
+    if (!await confirm("删除考试记录",paperTitle(a.paper)+" · "+sections[a.section].short+
+      "。将从本机删除本卷该科的所有作答、照片和成绩。"+after,"确认删除")) return;
+    await deletePaperRecords(a.paper.id,a.section);
     flash("考试记录已删除。");
-  } catch { flash("未能完成记录和笔迹清理，请重试。"); }
+  } catch { flash("未能完成记录删除，请重试。"); }
+  finally { busy=false; }
 }
 
 function timer() {
@@ -931,7 +936,13 @@ fileAction.onclick=async()=>{
 };
 function downloadBackup() {
   const name="湘考试卷-考试记录.json";
-  const file=new File([JSON.stringify({schema:1,attempts})],name,{type:"application/json"});
+  const selections=new Map(selectedPapers.map(p=>[p.id,p]));
+  for (const [id,time] of usedPaperTimes()) {
+    const paper=findPaper(id);
+    if (paper&&!selections.has(id)) selections.set(id,{...paper,selectedAt:time});
+  }
+  const backup={schema:1,attempts,selectedPapers:[...selections.values()],usageReset:read(usageKey,{})};
+  const file=new File([JSON.stringify(backup)],name,{type:"application/json"});
   if (standalone()) return prepareSave(name,()=>file);
   downloadFile(file);
 }
@@ -952,6 +963,11 @@ async function restore(input) {
     if (file.size>5000000) throw new Error("备份文件过大");
     const data=JSON.parse(await file.text());
     if (data.schema!==1 || !Array.isArray(data.attempts) || !data.attempts.every(validBackup)) throw new Error("备份文件格式有误");
+    const selections=data.selectedPapers??[];
+    const resets=data.usageReset??{};
+    if (!Array.isArray(selections)||!selections.every(p=>validPaper(p)&&(p.selectedAt===undefined||Number.isFinite(p.selectedAt)))||
+        !resets||Array.isArray(resets)||typeof resets!=="object"||
+        !Object.entries(resets).every(([id,t])=>idValid(id)&&Number.isFinite(t))) throw new Error("备份中的试卷使用记录有误。");
     let added=0;
     for (const a of data.attempts) {
       if (findAttempt(a.id)) continue;
@@ -982,7 +998,16 @@ async function restore(input) {
       attempts.push(a);
       added++;
     }
-    if (save()) flash("已恢复 "+added+" 条记录。");
+    const byId=new Map(readSelectedPapers().map(p=>[p.id,p]));
+    for (const p of selections) {
+      if (!byId.has(p.id)||(p.selectedAt||1)>(byId.get(p.id).selectedAt||1)) byId.set(p.id,p);
+    }
+    const mergedResets=read(usageKey,{});
+    for (const [id,time] of Object.entries(resets)) mergedResets[id]=Math.max(mergedResets[id]||0,time);
+    localStorage.setItem(usageKey,JSON.stringify(mergedResets));
+    localStorage.setItem(selectedPapersKey,JSON.stringify([...byId.values()]));
+    selectedPapers=[...byId.values()];
+    if (save()) flash("已恢复考试记录。");
     await expiredAttempts();
     render();
   } catch (error) { flash(error.message); }
@@ -1036,14 +1061,6 @@ document.addEventListener("click",async event=>{
     const attempt=findAttempt(button.dataset.manualResult);
     if (attempt&&attempt.submittedAt!==null) openScoreEntry(attempt.paper,attempt.section,attempt);
     return;
-  }
-  if (button.dataset.unused) {
-    try {
-      const resetTimes=read(usageKey,{});
-      resetTimes[button.dataset.unused]=Date.now();
-      localStorage.setItem(usageKey,JSON.stringify(resetTimes));
-      return render();
-    } catch { return flash("使用标记保存失败。"); }
   }
   if (button.hasAttribute("data-export")) return downloadBackup();
   if (button.hasAttribute("data-import")) return app.querySelector("#backup-file").click();
@@ -1191,7 +1208,7 @@ window.addEventListener("online",()=>{
 });
 window.addEventListener("storage",event=>{
   if (event.key===privateCatalogKey) { mergeCatalog(); if (route().screen==="hall") render(); }
-  if (event.key===usageKey&&route().screen==="hall") render();
+  if ([usageKey,deletedUsageKey].includes(event.key)&&["hall","history"].includes(route().screen)) render();
   if (event.key===selectedPapersKey) {
     selectedPapers=readSelectedPapers();
     if (["hall","history"].includes(route().screen)) render();
