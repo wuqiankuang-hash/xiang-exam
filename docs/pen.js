@@ -4,6 +4,9 @@
 const WIDTH=780;
 const HEIGHT=540;
 let database;
+const writes=new Map();
+const pageSize=32;
+const gridLeft=6, gridTop=14, gridRight=gridLeft+24*pageSize, gridBottom=gridTop+16*pageSize;
 function open() {
   if (!database) database=new Promise((resolve,reject)=>{
     const request=indexedDB.open("xiang-exam-ink",1);
@@ -23,7 +26,47 @@ async function storage(key,value) {
     tx.onabort=tx.onerror=()=>reject(tx.error||request.error);
   });
 }
-const iconText="手写板保留原笔迹。请用 iPad「随手写」或把 Wellnote 等应用已转换的文本粘贴到上方作答框，供 AI 评分。";
+const iconText="在方格内直接书写，笔迹会保存在本机。交卷后自动识别文字并评分。";
+function drawLine(ctx,from,to) {
+  ctx.beginPath();
+  ctx.moveTo(from[0],from[1]);
+  ctx.lineTo(to[0]+(from===to?.01:0),to[1]);
+  ctx.stroke();
+}
+function paintPage(ctx,page,grid) {
+  ctx.fillStyle="#ffffff";
+  ctx.fillRect(0,0,WIDTH,HEIGHT);
+  if (grid) {
+    ctx.strokeStyle="#c6d5c7";
+    ctx.lineWidth=.75;
+    for(let x=gridLeft;x<=gridRight;x+=pageSize) {
+      ctx.beginPath();ctx.moveTo(x,gridTop);ctx.lineTo(x,gridBottom);ctx.stroke();
+    }
+    for(let y=gridTop;y<=gridBottom;y+=pageSize) {
+      ctx.beginPath();ctx.moveTo(gridLeft,y);ctx.lineTo(gridRight,y);ctx.stroke();
+    }
+  }
+  ctx.strokeStyle="#17211c";
+  ctx.lineWidth=2.35;
+  ctx.lineCap="round";
+  ctx.lineJoin="round";
+  for(const line of page) {
+    if(line.length===1) drawLine(ctx,line[0],line[0]);
+    for(let i=1;i<line.length;i++) drawLine(ctx,line[i-1],line[i]);
+  }
+}
+async function exportPages(key) {
+  if (writes.has(key)) await writes.get(key);
+  const draft=await storage(key);
+  const canvas=document.createElement("canvas");
+  canvas.width=WIDTH;
+  canvas.height=HEIGHT;
+  const ctx=canvas.getContext("2d");
+  return (draft?.pages||[]).filter(page=>page.length).map(page=>{
+    paintPage(ctx,page,false);
+    return canvas.toDataURL("image/jpeg",.76);
+  });
+}
 
 async function mount(details,key,options) {
   const readOnly=options.readOnly;
@@ -56,19 +99,19 @@ async function mount(details,key,options) {
   }
   expand.onclick=()=>setExpanded(!details.classList.contains("expanded"));
   details.addEventListener("keydown",event=>{if(event.key==="Escape") setExpanded(false);});
-  details.addEventListener("toggle",()=>{if(!details.open) setExpanded(false);});
   const add=shell.querySelector(".ink-add");
   const undo=shell.querySelector(".ink-undo");
   const touch=shell.querySelector("input");
   let activeId=null;
   let stroke=null;
-  let saving=Promise.resolve();
 
-  function persist() {
+  function persist(inkChanged=true) {
     const snapshot=structuredClone(draft);
-    saving=saving.catch(()=>{}).then(()=>storage(key,snapshot)).then(()=>{
-      options.saved(snapshot.pages.some(page=>page.length));
-    }).catch(()=>options.notice("笔迹保存失败，请保存本页手写图。"));
+    if (inkChanged) options.saved(snapshot.pages.some(page=>page.length));
+    const pending=Promise.resolve(writes.get(key)).catch(()=>{}).then(()=>storage(key,snapshot));
+    writes.set(key,pending);
+    pending.then(()=>{if(writes.get(key)===pending) writes.delete(key);},
+      ()=>options.notice("笔迹保存失败，请保存本页手写图。"));
   }
 
   function point(event) {
@@ -76,51 +119,28 @@ async function mount(details,key,options) {
     return [Math.round(Math.max(0,Math.min(WIDTH,(event.clientX-rect.left)*WIDTH/rect.width))),
       Math.round(Math.max(0,Math.min(HEIGHT,(event.clientY-rect.top)*HEIGHT/rect.height)))];
   }
-  function drawLine(from,to) {
-    ctx.beginPath();
-    ctx.moveTo(from[0],from[1]);
-    ctx.lineTo(to[0]+(from===to?.01:0),to[1]);
-    ctx.stroke();
-  }
   function paint() {
-    ctx.fillStyle="#fffefa";
-    ctx.fillRect(0,0,WIDTH,HEIGHT);
-    ctx.strokeStyle="#d4dfd3";
-    ctx.lineWidth=.7;
-    for(let x=16;x<=WIDTH-16;x+=32) {
-      ctx.beginPath(); ctx.moveTo(x,14); ctx.lineTo(x,HEIGHT-14); ctx.stroke();
-    }
-    for(let y=14;y<=HEIGHT-14;y+=32) {
-      ctx.beginPath(); ctx.moveTo(16,y); ctx.lineTo(WIDTH-28,y); ctx.stroke();
-    }
-    ctx.strokeStyle="#183c2e";
-    ctx.lineWidth=2.2;
-    ctx.lineCap="round";
-    ctx.lineJoin="round";
-    for (const line of draft.pages[draft.selected]) {
-      if (line.length===1) drawLine(line[0],line[0]);
-      for(let i=1;i<line.length;i++) drawLine(line[i-1],line[i]);
-    }
+    paintPage(ctx,draft.pages[draft.selected],true);
     shell.querySelector(".ink-index").textContent=draft.selected+1+" / "+draft.pages.length+" 页";
     prev.disabled=draft.selected===0;
     next.disabled=draft.selected===draft.pages.length-1;
-    if (add) add.disabled=draft.pages.length>=12;
+    if (add) add.disabled=draft.pages.length>=options.pageLimit;
     if (undo) undo.disabled=!draft.pages[draft.selected].length;
   }
   function go(delta) {
     const target=draft.selected+delta;
     if (activeId!==null || target<0 || target>=draft.pages.length) return;
     draft.selected=target;
-    if (!readOnly) persist();
+    if (!readOnly) persist(false);
     paint();
   }
   prev.onclick=()=>go(-1);
   next.onclick=()=>go(1);
   if (add) add.onclick=()=>{
-    if (!options.canWrite() || activeId!==null || draft.pages.length>=12) return;
+    if (!options.canWrite() || activeId!==null || draft.pages.length>=options.pageLimit) return;
     draft.pages.push([]);
     draft.selected=draft.pages.length-1;
-    persist();paint();
+    persist(false);paint();
   };
   if (undo) undo.onclick=()=>{
     if(!options.canWrite() || activeId!==null) return;
@@ -144,13 +164,13 @@ async function mount(details,key,options) {
       canvas.setPointerCapture(activeId);
       const first=point(event);
       stroke=[first];
-      drawLine(first,first);
+      drawLine(ctx,first,first);
     });
     canvas.addEventListener("pointermove",event=>{
       if (event.pointerId!==activeId) return;
       const nextPoint=point(event), previous=stroke.at(-1);
       if (nextPoint[0]===previous[0] && nextPoint[1]===previous[1]) return;
-      drawLine(previous,nextPoint);
+      drawLine(ctx,previous,nextPoint);
       stroke.push(nextPoint);
     });
     const end=event=>{
@@ -166,5 +186,5 @@ async function mount(details,key,options) {
   }
   paint();
 }
-window.XiangInk={mount};
+window.XiangInk={mount,exportPages};
 })();

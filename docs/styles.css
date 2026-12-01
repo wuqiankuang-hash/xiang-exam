@@ -209,3 +209,30 @@ dialog::backdrop { background:#102b20a6 }
 
 .ink-pad.expanded { position:fixed;inset:14px;z-index:8;overflow:auto;box-shadow:0 0 0 30px #203b2e8a;padding:16px }
 .ink-pad.expanded .ink-area { width:min(820px,100%);margin:auto }
+
+.paper-tabs,.book-pager {display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:0 auto 12px;max-width:930px}
+.paper-tabs {position:sticky;top:env(safe-area-inset-top,0);z-index:2;background:var(--canvas);padding:9px 0;border-bottom:1px solid var(--line)}
+.paper-tabs button[aria-pressed=true] {background:var(--green);color:white}
+.paper-tabs>span {margin-left:auto;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+.book-pager {justify-content:space-between}
+.book-pager span {font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+.paper-sheet {background:white;border:1px solid #d9d9d2;border-radius:4px;box-shadow:0 4px 14px #4d554011;max-width:930px;margin:14px auto;min-width:0}
+.book-sheet img {display:block;width:100%;height:auto}
+.essay-sheet {padding:clamp(16px,3.3vw,34px);max-width:930px;margin:12px auto}
+.essay-sheet .ink-pad {background:#fff;padding:10px 0;border:none}
+.essay-sheet .ink-pad h3 {margin:0 0 9px}
+.essay-sheet .ink-area canvas {border:1px solid #bdc8bb;background:#fff;border-radius:0;}
+.essay-sheet .reference {padding:9px 12px;}
+.exam-answer-sheet {padding:clamp(14px,3.5vw,40px)}
+.sheet-title {text-align:center;margin-bottom:20px;border-bottom:1px solid #9ba599;padding:12px 0 15px}
+.sheet-title h2 {font-family:"Songti SC","SimSun",serif;font-size:clamp(25px,3.3vw,42px)}
+.sheet-title p {margin-top:8px;color:var(--soft);font-size:14px}
+.omr-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px}
+.omr-column {padding:3px;border-right:1px solid #d1d8cf}
+.omr-column:last-child {border:0}
+.omr-line {display:grid;grid-template-columns:29px repeat(4,minmax(26px,1fr));gap:2px;align-items:center;margin:0 4px 5px 2px}
+.omr-index {font-weight:700;font-variant-numeric:tabular-nums;text-align:right;padding-right:4px}
+.bubble {background:#fff;color:#243630;min-height:35px;min-width:0;border:1px solid #8d9c90;border-radius:100%;padding:2px 0;font-family:Arial,sans-serif;font-size:13px;font-weight:600;touch-action:manipulation}
+.bubble-filled {background:#263831;color:white;border-color:#263831}
+@media(max-width:770px) { .omr-grid {grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px} .omr-column:nth-child(even){border:0} .omr-column {margin-bottom:14px} }
+@media(max-width:425px) { .paper-tabs>span {margin-left:0} .omr-grid{grid-template-columns:minmax(0,1fr)} .omr-column{border:0} }

@@ -46,7 +46,7 @@
     attempt.submittedAt = Math.min(now, attempt.deadline);
     if (attempt.section === "objective") {
       attempt.grade = gradeObjective(bank, attempt.answers);
-    } else if (Object.values(attempt.answers).every(answer => !answer.trim())) {
+    } else if (Object.values(attempt.answers).every(answer => !answer.trim()) && !Object.values(attempt.inkDrafts||{}).some(Boolean)) {
       attempt.grade = gradeBlankEssay(bank);
     }
   }

@@ -45,7 +45,9 @@ const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) 
 const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
   Array.isArray(b.modules) && Array.isArray(b.materials) && Array.isArray(b.essay?.materials) &&
-  b.essay?.tasks?.length && b.questions.every((q,i)=>q.id===i+1 && q.stem && /^[A-D]$/.test(q.answer) &&
+  b.essay?.tasks?.length &&
+  (!b.book || ["objective","essay"].every(section=>Array.isArray(b.book[section]) &&
+    b.book[section].length>0 && b.book[section].every(validImage))) && b.questions.every((q,i)=>q.id===i+1 && q.stem && /^[A-D]$/.test(q.answer) &&
     q.analysis && ["A","B","C","D"].every(l=>typeof q.options?.[l]==="string") &&
     (!q.image || validImage(q.image)) && (!q.optionImages || ["A","B","C","D"].every(l=>validImage(q.optionImages[l]))));
 
@@ -97,7 +99,11 @@ function route() {
 }
 const findAttempt = id => attempts.find(item=>item.id===id);
 const currentAttempt = () => route().screen==="exam" ? findAttempt(route().id) : null;
-const totalAnswered = attempt => Object.values(attempt.answers).filter(a=>a.trim()).length;
+const answeredIds = attempt => new Set([
+  ...Object.entries(attempt.answers).filter(([,text])=>text.trim()).map(([id])=>id),
+  ...Object.entries(attempt.inkDrafts||{}).filter(([,value])=>value).map(([id])=>id)
+]);
+const totalAnswered = attempt => answeredIds(attempt).size;
 const link = (caption,screen,id,classes="button primary") => '<a class="'+classes+'" href="'+url(screen,id)+'">'+caption+'</a>';
 const heading = (title,detail,kicker="") => '<div class="page-heading">'+(kicker?'<p class="kicker">'+html(kicker)+'</p>':"")+
   "<h1>"+html(title)+"</h1>"+(detail?"<p>"+html(detail)+"</p>":"")+"</div>";
@@ -163,8 +169,8 @@ function answerCard(a, bank, review) {
   return '<details class="panel answer-card" '+(a.section==="essay"?"open":"")+'><summary>答题卡 <span>'+
     totalAnswered(a)+' / '+entries.length+'</span></summary><div class="answer-grid">'+entries.map(q=>{
       const marked=a.marks[q.id];
-      const selected=a.answers[q.id]?.trim();
-      const wrong=review && a.section==="objective" && selected && selected!==q.answer;
+      const selected=answeredIds(a).has(String(q.id));
+      const wrong=review && a.section==="objective" && selected && a.answers[q.id]!==q.answer;
       const classes=[a.current===q.id?"current":"",selected?"answered":"",marked?"marked":"",wrong?"wrong":""].join(" ");
       return '<button class="number '+classes+'" data-jump="'+q.id+'" aria-label="第'+q.id+'题'+
         (wrong?"，答错":selected?"，已作答":"，未作答")+(marked?"，已标记":"")+'" '+
@@ -191,29 +197,56 @@ function choices(a, bank, q, review) {
 }
 
 function essay(a, task, review) {
-  const answer=a.answers[task.id]||"";
+  const answer=a.grade?.transcriptions?.[task.id] || a.answers[task.id] || "";
   const grade=a.grade?.items?.find(item=>item.id===task.id);
   const evaluation=grade?'<section class="analysis"><h3>'+score(grade.score)+' / '+grade.max+' 分</h3><p>'+
     html(grade.feedback)+'</p>'+grade.criteria.map(item=>'<div class="rubric"><strong>'+html(item.label)+' · '+
-      score(item.score)+' / '+item.max+'</strong><p>'+html(item.reason)+'</p>'+
-      (item.evidence?'<blockquote>'+html(item.evidence)+'</blockquote>':"")+'</div>').join("")+'</section>':"";
-  return '<section class="panel question"><p class="label">申论 · '+task.points+' 分</p><h2 id="question-title" tabindex="-1">第 '+
+    score(item.score)+' / '+item.max+'</strong><p>'+html(item.reason)+'</p>'+
+    (item.evidence?'<blockquote>'+html(item.evidence)+'</blockquote>':"")+'</div>').join("")+'</section>':"";
+  const transcription=review?
+    '<details class="reference"><summary>评分所用文字</summary><p class="draft">'+(answer?lines(answer):"暂未生成")+'</p></details>':
+    '<details class="reference transcription"><summary>识别与校对</summary>'+
+    '<div class="import-line"><button class="button secondary" data-recognize>识别本题手写</button>'+
+    '<button class="button secondary" data-import-answer>导入文字</button></div>'+
+    '<label for="essay-answer" class="editor-label">校对文字 <span id="word-count">'+charCount(answer)+' / '+task.max+
+    ' 字</span></label><textarea id="essay-answer" maxlength="5000" spellcheck="false" placeholder="识别结果将在这里显示">'+
+    html(answer)+'</textarea><label class="ink-touch"><input type="checkbox" id="use-transcription" '+
+    (a.textOverrides?.[task.id]?"checked":"")+'> 评分采用已校对文字</label>'+
+    '<p class="tiny muted">也可粘贴 Wellnote 转成的文字。继续改动原笔迹后会恢复自动识别。</p>'+
+    '<input id="answer-file" type="file" accept=".txt,text/plain" hidden></details>';
+  const reference=review?'<details class="reference"><summary>参考作答与评分要点</summary><p>'+lines(task.model)+
+    '</p><h4>评分要点</h4><p>'+html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>':"";
+  return '<section class="question paper-sheet essay-sheet"><p class="label">申论 · '+task.points+' 分</p><h2 id="question-title" tabindex="-1">第 '+
     task.id+' 题</h2><p class="stem">'+html(task.prompt)+'</p><p class="muted">'+html(task.instructions)+'</p>'+
-    (review?'<h3>你的作答</h3><p class="draft">'+(answer?lines(answer):"未作答")+'</p>'+evaluation+
-      '<details class="reference"><summary>参考作答与评分要点</summary><p>'+lines(task.model)+'</p><h4>评分要点</h4><p>'+
-      html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>'+(a.inkDrafts?.[task.id]?inkPanel():""):
-      '<label for="essay-answer" class="editor-label">你的作答 <span id="word-count">'+charCount(answer)+' / '+task.max+
-      ' 字</span></label><textarea id="essay-answer" maxlength="5000" spellcheck="false" placeholder="在此输入作答…">'+
-      html(answer)+'</textarea><p class="muted tiny">可用 iPad 随手写，或粘贴 Wellnote 中已转换的文字。草稿自动保存。</p>'+
-      '<div class="import-line"><button class="button secondary" data-import-answer>追加文本文件</button>'+
-      '<input id="answer-file" type="file" accept=".txt,text/plain" hidden></div>'+inkPanel())+'</section>';
+    (!review||a.inkDrafts?.[task.id]?'<section class="ink-pad"><h3>'+ (review?"原始手写答卷":"方格答题纸") +'</h3></section>':"")+
+    transcription+evaluation+reference+'</section>';
 }
 
-function inkPanel() {
-  return '<details class="ink-pad"><summary>手写笔迹答题纸</summary></details>';
+function examBook(a, bank) {
+  const isEssay=a.section==="essay";
+  const length=itemList(bank,a.section).length;
+  const current=a.bookPane==="sheet"?"sheet":"book";
+  const pages=window.XiangPaper.book(bank,a.section,a.bookPage||1).total;
+  if (!pages) return null;
+  const nav='<div class="paper-tabs" aria-label="试卷视图"><button class="button secondary" data-pane="book" aria-pressed="'+
+    (current==="book")+'">原卷题本</button><button class="button secondary" data-pane="sheet" aria-pressed="'+
+    (current==="sheet")+'">'+(isEssay?"方格答题纸":"行测答题卡")+'</button><span id="paper-progress">'+
+    totalAnswered(a)+' / '+length+' 已作答</span></div>';
+  let view;
+  if (current==="book") view=window.XiangPaper.bookView(bank,a.section,Math.min(a.bookPage||1,pages));
+  else if (isEssay) view=answerCard(a,bank,false)+essay(a,bank.essay.tasks[a.current-1]||bank.essay.tasks[0],false);
+  else view=window.XiangPaper.card(a,bank);
+  return '<div class="exam-head"><div>'+link("← 试卷","paper",a.paper.id,"back-link")+'<h1>'+sections[a.section].title+
+    '</h1><p class="muted">'+html(a.paper.title)+' · V'+html(a.paper.version)+'</p></div>'+
+    '<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
+    '<button class="button primary" data-submit>交卷</button></div></div>'+nav+view;
 }
 
 function exam(a, bank) {
+  if (a.submittedAt===null) {
+    const formal=examBook(a,bank);
+    if (formal) return formal;
+  }
   const list=itemList(bank,a.section);
   const question=list[a.current-1]||list[0];
   const review=a.submittedAt!==null;
@@ -297,16 +330,24 @@ async function render(focus=false, keepCards=false) {
   if (token!==revision) return;
   app.innerHTML=view;
   const ink=app.querySelector(".ink-pad");
-  if (ink) ink.addEventListener("toggle",()=>{
-    if (!ink.open || ink.dataset.mounted) return;
-    ink.dataset.mounted="yes";
+  if (ink) {
     const target=currentAttempt();
     const number=target.current;
+    const task=packs.get(keyOf(target.paper)).essay.tasks[number-1];
     window.XiangInk.mount(ink,target.id+"/"+number,{
       readOnly:target.submittedAt!==null,canWrite:()=>target.submittedAt===null&&Date.now()<target.deadline,
-      notice:flash,saved:hasInk=>{ (target.inkDrafts??={})[number]=hasInk; save(); }
+      pageLimit:Math.ceil(task.max/320)+1, notice:flash,saved:hasInk=>{
+        (target.inkDrafts??={})[number]=hasInk;
+        if (target.textOverrides) delete target.textOverrides[number];
+        if (currentAttempt()?.id===target.id && target.current===number) {
+          const useText=app.querySelector("#use-transcription");
+          if(useText) useText.checked=false;
+          updateProgress(target,number);
+        }
+        save();
+      }
     });
-  });
+  }
   const card=app.querySelector(".answer-card");
   if (cardOpen && card) card.open=true;
   if (focus) {
@@ -317,6 +358,21 @@ async function render(focus=false, keepCards=false) {
   }
   timer();
   showUpdate();
+}
+
+function updateProgress(a, id) {
+  const size=a.section==="essay"?4:120;
+  const counted=totalAnswered(a);
+  const card=app.querySelector(".answer-card summary span");
+  if (card) card.textContent=counted+" / "+size;
+  const visible=app.querySelector("#paper-progress");
+  if (visible) visible.textContent=counted+" / "+size+" 已作答";
+  const jump=app.querySelector('[data-jump="'+id+'"]');
+  const mark=answeredIds(a).has(String(id));
+  if (jump) {
+    jump.classList.toggle("answered",mark);
+    jump.setAttribute("aria-label","第"+id+"题，"+(mark?"已作答":"未作答")+(a.marks[id]?"，已标记":""));
+  }
 }
 
 function confirm(title, message, caption) {
@@ -362,6 +418,56 @@ async function expiredAttempts() {
     } catch {}
   }
 }
+async function endpointConfig() {
+  const response=await fetch("./graders.json",{cache:"no-store"});
+  const config=response.ok?await response.json():{};
+  if (!config.endpoint) throw new Error("申论评阅服务尚未接通。答卷已保存在本机。");
+  const endpoint=new URL(config.endpoint,location.href);
+  if (endpoint.protocol!=="https:" && !["127.0.0.1","localhost"].includes(endpoint.hostname)) throw new Error("评阅服务地址无效。");
+  return endpoint;
+}
+
+async function sendGrading(endpoint, a, ink) {
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),130000);
+  try {
+    const response=await fetch(endpoint,{method:"POST",credentials:"omit",cache:"no-store",signal:controller.signal,
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({paperId:a.paper.id,version:a.paper.version,answers:a.answers,ink})});
+    const result=await response.json().catch(()=>({}));
+    if (response.ok) return result;
+    throw new Error(response.status===429?"评阅请求较多，请稍后重试。":
+      result.error==="recognition_failed"?"手写文字暂未识别。可稍后重试，原笔迹已保存。":"评阅服务暂不可用，稍后可重试。");
+  } finally {clearTimeout(timeout);}
+}
+
+async function readInk(a,id) {
+  const pages=await window.XiangInk.exportPages(a.id+"/"+id);
+  if (a.inkDrafts?.[id]&&!pages.length) throw new Error("本机原笔迹未读取成功，暂未评分。");
+  return pages;
+}
+
+async function previewInk(a,button) {
+  const id=a.current;
+  if (!a.inkDrafts?.[id]) return flash("请先在方格答题纸书写。");
+  if (!await confirm("识别本题手写","将本题笔迹图片发给 Cloudflare 识别成文字，你可以校对结果。","开始识别")) return;
+  button.disabled=true;
+  try {
+    const endpoint=await endpointConfig();
+    if (!endpoint.pathname.endsWith("/grade")) throw new Error("识别服务地址无效。");
+    endpoint.pathname=endpoint.pathname.slice(0,-6)+"/recognize";
+    const data=await sendGrading(endpoint,a,{[id]:await readInk(a,id)});
+    if (currentAttempt()?.id!==a.id || a.current!==id || a.submittedAt!==null) return;
+    const value=data.transcriptions?.[id];
+    if (typeof value!=="string" || !value.trim()) throw new Error("手写识别未返回文字。");
+    const editor=app.querySelector("#essay-answer");
+    editor.value=value;
+    editor.dispatchEvent(new Event("input",{bubbles:true}));
+    flash("识别完成。校对后可勾选采用文字。");
+  } catch(error) { flash(error.message); }
+  finally {button.disabled=false;}
+}
+
 async function offerGrade(a, manual=false) {
   if (a.section!=="essay" || a.submittedAt===null || !a.consent || a.grade || runningGrades.has(a.id) ||
       (!manual && tried.has(a.id))) return;
@@ -375,21 +481,15 @@ async function offerGrade(a, manual=false) {
   const refresh=()=>{if(route().screen==="result" && route().id===a.id) render();};
   refresh();
   try {
-    const response=await fetch("./graders.json",{cache:"no-store"});
-    const config=response.ok?await response.json():{};
-    if (!config.endpoint) throw new Error("申论评阅服务尚未接通。答卷已保存在本机。");
-    const endpoint=new URL(config.endpoint,location.href);
-    if (endpoint.protocol!=="https:" && !["127.0.0.1","localhost"].includes(endpoint.hostname)) throw new Error("评阅服务地址无效。");
+    const endpoint=await endpointConfig();
     const bank=await getPack(a.paper);
-    const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),90000);
-    let graded;
-    try {
-      graded=await fetch(endpoint,{method:"POST",credentials:"omit",cache:"no-store",signal:controller.signal,
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({paperId:a.paper.id,version:a.paper.version,answers:a.answers})});
-    } finally { clearTimeout(timeout); }
-    if (!graded.ok) throw new Error(graded.status===429?"评阅请求较多，请稍后重试。":"评阅服务暂不可用，稍后可重试。");
-    a.grade=normalizeGrade(await graded.json(),bank.essay.tasks);
+    const ink=Object.fromEntries(await Promise.all(Object.entries(a.inkDrafts||{})
+      .filter(([id,hasInk])=>hasInk&&!(a.textOverrides?.[id]&&a.answers[id]?.trim()))
+      .map(async([id])=>[id,await readInk(a,id)])));
+    const data=await sendGrading(endpoint,a,ink);
+    a.grade=normalizeGrade(data,bank.essay.tasks);
+    a.grade.transcriptions=Object.fromEntries(Object.entries(data.transcriptions||{})
+      .filter(([id,value])=>/^[1-4]$/.test(id)&&typeof value==="string"&&value.length<=5000));
     delete a.error;
   } catch (error) {
     a.error=error instanceof TypeError || error.name==="AbortError"?"暂时连不上评阅服务，答卷已保留。":error.message;
@@ -435,6 +535,7 @@ async function restore(input) {
       a.marks=Object.fromEntries(Object.entries(a.marks||{}).filter(([id,on])=>/^[1-9]\d{0,2}$/.test(id)&&on===true));
       a.current=Math.min(a.current,itemList(bank,a.section).length);
       a.consent=false;
+      a.inkDrafts={};
       if (a.submittedAt!==null && a.section==="objective") a.grade=window.XiangExam.gradeObjective(bank,a.answers);
       if (a.submittedAt!==null && a.section==="essay") {
         if (Object.values(a.answers).every(x=>!x.trim())) {
@@ -458,7 +559,7 @@ async function restore(input) {
 document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
-  const {start,id,download,jump,material,letter,grade}=button.dataset;
+  const {start,id,download,jump,material,letter,grade,pane,bookPage,cardId}=button.dataset;
   if (button.id==="refresh") {
     await updateCatalog(true);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
@@ -497,7 +598,7 @@ document.addEventListener("click",async event=>{
       if (existing) return go("exam",existing.id);
       const isEssay=start==="essay";
       const message="时长 "+sections[start].minutes+" 分钟，切到后台也会继续计时。"+
-        (isEssay?" 点击开始计时即同意在交卷后（含到时自动交卷）将本场申论作答发送给独立 AI 服务评阅。":"");
+        (isEssay?" 点击开始计时即同意在交卷后（含到时自动交卷）将本场申论文字和手写页面发给 Cloudflare 识别和评分。":"");
       if (!await confirm("开始"+sections[start].short,message,"开始计时")) return;
       const a=makeAttempt(paper,start);
       a.consent=isEssay;
@@ -513,6 +614,29 @@ document.addEventListener("click",async event=>{
   if (!a) return;
   const bank=packs.get(keyOf(a.paper));
   if (!bank) return;
+  if (a.submittedAt===null && Date.now()>=a.deadline) return finish(a,bank);
+  if (pane && a.submittedAt===null && ["book","sheet"].includes(pane)) {
+    a.bookPane=pane; save(); await render(false,true); return;
+  }
+  if (bookPage && a.submittedAt===null) {
+    const total=window.XiangPaper.book(bank,a.section,a.bookPage||1).total;
+    const page=Number(bookPage);
+    if (page>=1&&page<=total) {a.bookPage=page;save();await render();window.scrollTo(0,0);}
+    return;
+  }
+  if (cardId && a.submittedAt===null && /^[A-D]$/.test(letter) && bank.questions[+cardId-1]) {
+    const next=a.answers[cardId]===letter?null:letter;
+    if(next) a.answers[cardId]=next; else delete a.answers[cardId];
+    a.current=Number(cardId);
+    const row=button.closest(".omr-line");
+    row.querySelectorAll(".bubble").forEach(bubble=>{
+      const selected=bubble.dataset.letter===next;
+      bubble.classList.toggle("bubble-filled",selected);
+      bubble.setAttribute("aria-pressed",String(selected));
+    });
+    updateProgress(a,cardId); save(); return;
+  }
+  if (button.hasAttribute("data-recognize") && a.submittedAt===null) return previewInk(a,button);
   if (material) {
     materialNumber=+material;
     app.querySelector(".essay-material").outerHTML=essayMaterial(bank);
@@ -541,10 +665,8 @@ document.addEventListener("click",async event=>{
   } else if (button.hasAttribute("data-submit")) {
     const missing=itemList(bank,a.section).length-totalAnswered(a);
     const isEssay=a.section==="essay";
-    const onlyInk = isEssay && Object.keys(a.inkDrafts||{}).some(id=>a.inkDrafts[id] && !a.answers[id]?.trim());
-    const warning=onlyInk?" 有题只写了手写稿，AI 将按作答框中的文字评分。可返回补录。":"";
-    const message=(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+warning+
-      (isEssay?" 联网时，将作答发送给独立 AI 服务评阅。结果保存在本机。":" 交卷后立即判分。");
+    const message=(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+
+      (isEssay?" 联网后将答卷文字和手写页面发送给 Cloudflare，识别并评分。原笔迹和评分结果保存在本机。":" 交卷后立即判分。");
     if (!await confirm("确认交卷",message,isEssay?"交卷并评分":"确认交卷")) return;
     a.consent=isEssay;
     await finish(a,bank);
@@ -561,15 +683,22 @@ app.addEventListener("input",event=>{
   const counter=app.querySelector("#word-count");
   counter.textContent=count+" / "+task.max+" 字";
   counter.classList.toggle("over-limit",count>task.max);
-  app.querySelector(".answer-card summary span").textContent=totalAnswered(a)+" / 4";
-  const jump=app.querySelector('[data-jump="'+task.id+'"]');
-  jump.classList.toggle("answered",!!count);
-  jump.setAttribute("aria-label","第"+task.id+"题，"+(count?"已作答":"未作答")+(a.marks[task.id]?"，已标记":""));
+  updateProgress(a,task.id);
   save();
 });
 app.addEventListener("change",async event=>{
   const file=event.target;
   if (file.id==="backup-file") return restore(file);
+  if (file.id==="use-transcription") {
+    const a=currentAttempt();
+    if (!a||a.submittedAt!==null) return;
+    if (file.checked&&!a.answers[a.current]?.trim()) {
+      file.checked=false; return flash("请先完成识别或输入校对文字。");
+    }
+    (a.textOverrides??={})[a.current]=file.checked;
+    save();
+    return;
+  }
   if (file.id!=="answer-file" || !file.files[0]) return;
   const active=currentAttempt();
   const number=active?.current;
