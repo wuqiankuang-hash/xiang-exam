@@ -46,6 +46,11 @@ const score = v => Number(v).toLocaleString("zh-CN",{maximumFractionDigits:1});
 const validManualScore = value => typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=100;
 const hasManualScore = attempt => validManualScore(attempt.manualScore);
 const printManualScore = value => value.toLocaleString("zh-CN",{maximumFractionDigits:2});
+function examDuration(attempt) {
+  if (attempt.manualOnly || !Number.isFinite(attempt.startedAt) || !Number.isFinite(attempt.submittedAt)) return "";
+  const seconds=Math.floor(Math.max(0,attempt.submittedAt-attempt.startedAt)/1000);
+  return "用时 "+Math.floor(seconds/60)+" 分 "+seconds%60+" 秒";
+}
 const keyOf = p => p.id+"@"+p.version;
 const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
 const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
@@ -149,15 +154,27 @@ const heading = (title,detail,kicker="") => '<div class="page-heading">'+(kicker
 
 function hall() {
   const resetTimes=read(usageKey,{});
-  const deletedUsage=read(deletedUsageKey,{});
-  const used=new Set(Object.keys(deletedUsage).filter(id=>deletedUsage[id]>(resetTimes[id]||0)));
-  for (const a of attempts) if (a.submittedAt!==null&&a.submittedAt>(resetTimes[a.paper.id]||0)) used.add(a.paper.id);
-  const rows = catalog.map(p=>'<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
-    '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
-    '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
-    '<div class="paper-usage"><span class="state'+(used.has(p.id)?'':' unused')+'">'+(used.has(p.id)?'已使用':'未使用')+'</span>'+
-    (used.has(p.id)?'<button class="text-link mark-unused" data-unused="'+p.id+'">标为未使用</button>':'')+'</div></div>'+
-    '<button class="button primary" data-select-paper="'+p.id+'">使用此卷</button></article>').join("");
+  const submittedByPaper=new Map(Object.entries(read(deletedUsageKey,{})));
+  for (const a of attempts) {
+    const id=a.paper.id;
+    if (a.submittedAt!==null) submittedByPaper.set(id,Math.max(submittedByPaper.get(id)||0,a.submittedAt));
+  }
+  const selectedByPaper=new Map(selectedPapers.map(p=>[p.id,p.selectedAt??1]));
+  const rows = catalog.map(p=>{
+    const selectedAt=selectedByPaper.get(p.id)||0;
+    const submittedAt=submittedByPaper.get(p.id)||0;
+    const resetAt=resetTimes[p.id]||0;
+    const inUse=selectedAt>Math.max(submittedAt,resetAt);
+    const used=submittedAt>resetAt;
+    const label=inUse?"正在使用":used?"已使用":"未使用";
+    const stateClass=inUse?" in-use":used?"":" unused";
+    return '<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
+      '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
+      '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
+      '<div class="paper-usage"><span class="state'+stateClass+'">'+label+'</span>'+
+      (used?'<button class="text-link mark-unused" data-unused="'+p.id+'">标为未使用</button>':'')+'</div></div>'+
+      '<button class="button primary" data-select-paper="'+p.id+'">使用此卷</button></article>';
+  }).join("");
   return '<h1 class="visually-hidden">试卷大厅</h1><div class="paper-list">'+
     (rows||'<div class="empty">试卷目录暂不可用。首次使用请联网后点「检查更新」。</div>')+'</div>';
 }
@@ -167,7 +184,7 @@ const restartButton = id => '<button class="button secondary" data-restart="'+ht
 function selectPaper(id,replace=false) {
   const paper=findPaper(id);
   if (paper) {
-    const next=[paper,...readSelectedPapers().filter(p=>p.id!==id)];
+    const next=[{...paper,selectedAt:Date.now()},...readSelectedPapers().filter(p=>p.id!==id)];
     selectedPapers=next;
     try {
       localStorage.setItem(selectedPapersKey,JSON.stringify(next));
@@ -328,8 +345,10 @@ function results(a, bank) {
     "答对 "+a.grade.correct+" 题 · 已答 "+a.grade.answered+" / "+bank.questions.length+" 题"):"";
   const note=manual&&a.grade?"系统评分 "+score(a.grade.score)+" / 100 分"+(autoCaption?" · "+autoCaption:""):autoCaption;
   const mainScore=manual?printManualScore(a.manualScore):a.grade?score(a.grade.score):"待评分";
+  const duration=examDuration(a);
+  const submitted=(a.manualOnly?"录入于 ":"已交卷 · ")+date(a.submittedAt)+(duration?" · "+duration:"");
   return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
-    a.paper.title+" · V"+a.paper.version,"已交卷 · "+date(a.submittedAt))+
+    a.paper.title+" · V"+a.paper.version,submitted)+
     '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
     mainScore+(manual||a.grade?' <small>/ 100</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
     '<div class="result-actions"><button class="button white" data-manual-result="'+html(a.id)+'">'+
@@ -346,10 +365,13 @@ function historyView() {
     const {latest}=byPaper.get(id);
     if (!latest.has(attempt.section)) latest.set(attempt.section,attempt);
   }
-  const record=a=>'<div class="history-record-meta"><span class="muted">'+
-    date(a.submittedAt||a.startedAt)+' · V'+html(a.paper.version)+'</span><span class="state">'+(a.submittedAt===null?"进行中":hasManualScore(a)?
-      "手动成绩 · "+printManualScore(a.manualScore)+" 分":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
-    '</span></div>';
+  const record=a=>{
+    const duration=examDuration(a);
+    return '<div class="history-record-meta"><span class="muted">'+
+      date(a.submittedAt||a.startedAt)+' · V'+html(a.paper.version)+'</span><span class="state">'+(a.submittedAt===null?"进行中":hasManualScore(a)?
+        "手动成绩 · "+printManualScore(a.manualScore)+" 分":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
+      '</span>'+(duration?'<span class="state exam-duration">'+duration+'</span>':"")+'</div>';
+  };
   const cards=Array.from(byPaper,([id,{paper,latest}])=>{
     const activePaper=catalog.find(p=>p.id===id)||paper;
     const titleId="history-paper-"+html(id);
@@ -583,10 +605,11 @@ function showUpdate() {
   updates.innerHTML=updateReady?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
 }
 async function finish(a, bank, foreground=true) {
+  const submittedAt=Date.now();
   const processing=window.XiangPhotos.whenReady(a.id);
   if (processing) await processing;
   if (a.submittedAt!==null) return;
-  submit(a,bank);
+  submit(a,bank,submittedAt);
   save();
   if (foreground) {
     if (dialog.open) dialog.close("cancel");
@@ -937,7 +960,7 @@ window.addEventListener("storage",event=>{
   if (event.key===usageKey&&route().screen==="hall") render();
   if (event.key===selectedPapersKey) {
     selectedPapers=readSelectedPapers();
-    if (route().screen==="history") render();
+    if (["hall","history"].includes(route().screen)) render();
   }
   if (event.key===attemptsKey && !runningGrades.size) {
     attempts=read(attemptsKey,[]);
