@@ -5,7 +5,6 @@ const pending=new Map();
 const jpegLimit=175000;
 const jpegPrefix="data:image/jpeg;base64,";
 const jpegBytes=Math.floor((jpegLimit-jpegPrefix.length)/4)*3;
-const photoLimit=64*1024*1024;
 const validPhoto=value=>typeof value==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 
 function compressedJpeg(canvas,quality) {
@@ -20,20 +19,10 @@ function jpegData(blob) {
   });
 }
 
-async function encodePhoto(file) {
-  if (!file.size) throw new Error("照片文件为空，请重拍或重新选择。");
-  if (file.size>photoLimit) throw new Error("单张照片超过 64 MB，请选择相机拍摄的照片。");
-  if (file.type && !/^image\/(?:jpeg|png|webp|heic|heif|avif|bmp|tiff)$/i.test(file.type)) {
-    throw new Error("请选择相机照片或 JPG、PNG 等图片。");
-  }
-  const src=URL.createObjectURL(file);
-  const image=new Image();
-  try {
-    image.src=src;
-    try { await image.decode(); } catch { throw new Error("照片无法读取。请重拍，或选择 JPG、PNG 图片。"); }
+async function encodeScan(image) {
     const canvas=document.createElement("canvas");
     const ctx=canvas.getContext("2d",{alpha:false});
-    const longest=Math.max(image.naturalWidth,image.naturalHeight);
+    const longest=Math.max(image.width,image.height);
     if (!longest) throw new Error("照片没有有效内容。");
     let previous=0;
     for (const maxSide of [1800,1450,1150,920,740,590,470,375,300]) {
@@ -41,8 +30,8 @@ async function encodePhoto(file) {
       if (size===previous) continue;
       previous=size;
       const scale=size/longest;
-      canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
-      canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      canvas.width=Math.max(1,Math.round(image.width*scale));
+      canvas.height=Math.max(1,Math.round(image.height*scale));
       ctx.fillStyle="white";
       ctx.fillRect(0,0,canvas.width,canvas.height);
       ctx.drawImage(image,0,0,canvas.width,canvas.height);
@@ -62,17 +51,14 @@ async function encodePhoto(file) {
         if (jpeg?.type==="image/jpeg"&&jpeg.size<=jpegBytes) return jpegData(jpeg);
       }
     }
-    throw new Error("这张照片无法转换为上传格式，请重拍或选择 JPG、PNG。");
-  } finally {
-    URL.revokeObjectURL(src);
-  }
+    throw new Error("这张照片无法转换为评分格式，请重扫或选择 JPG、PNG。");
 }
 
 async function mount(section,options) {
   const {key,readOnly,limit}=options;
   section.insertAdjacentHTML("beforeend",
-    (readOnly?"":'<div class="photo-actions"><button type="button" class="button primary" data-photo-camera>拍照上传</button>'+
-      '<button type="button" class="button secondary" data-photo-library>从相册选择</button></div>'+
+    (readOnly?"":'<div class="photo-actions"><button type="button" class="button primary" data-photo-camera>扫描答卷</button>'+
+      '<button type="button" class="button secondary" data-photo-library>从相册扫描</button></div>'+
       '<input type="file" class="photo-camera-input" accept="image/*" capture="environment" hidden aria-label="拍摄答卷">'+
       '<input type="file" class="photo-library-input" accept="image/*" multiple hidden aria-label="选择答卷照片">')+
     '<p class="photo-status" role="status"></p><ul class="photo-pages" aria-label="答卷照片"></ul>'+
@@ -88,16 +74,17 @@ async function mount(section,options) {
   let replace=null;
 
   function display() {
+    if (camera) addButtons[0].textContent=photos.length?"继续扫描":"扫描答卷";
     const saving=pending.has(key);
-    status.textContent=saving?"正在处理照片…":photos.length?"已添加 "+photos.length+" 页"+
+    status.textContent=saving?"正在处理扫描页…":photos.length?"已添加 "+photos.length+" 页"+
       (readOnly?"":"（最多 "+limit+" 页）"):(readOnly?"找不到本机答卷照片。":options.hasLegacy?
-        "已保留本题旧笔迹。上传照片后，本题按照片识别。":"尚未添加照片（最多 "+limit+" 页）");
+        "已保留本题旧笔迹。上传照片后，本题按照片识别。":"尚未添加扫描页（最多 "+limit+" 页）");
     for (const button of addButtons) button.disabled=saving||photos.length>=limit;
     list.innerHTML=photos.map((photo,i)=>{
       const label="第 "+(i+1)+" 页";
       return '<li><button type="button" class="photo-thumb" data-photo-open="'+i+'" aria-label="预览'+label+'">'+
         '<img src="'+photo+'" alt="">'+label+'</button>'+
-        (readOnly?"":'<div class="photo-page-actions"><button type="button" aria-label="重拍'+label+'" data-photo-replace="'+i+'">重拍</button>'+
+        (readOnly?"":'<div class="photo-page-actions"><button type="button" aria-label="重扫'+label+'" data-photo-replace="'+i+'">重扫</button>'+
           (i>0?'<button type="button" aria-label="把'+label+'前移" data-photo-earlier="'+i+'">前移</button>':"")+
           '<button type="button" aria-label="移除'+label+'" data-photo-remove="'+i+'">移除</button></div>')+'</li>';
     }).join("");
@@ -118,13 +105,15 @@ async function mount(section,options) {
   if (!readOnly&&photos.length&&!options.hasPhotos) options.saved(true);
   display();
 
+  async function savePages(pages) {
+    if (!pages || !options.canWrite()) return;
+    await window.XiangInk.writePhotos(key,pages);
+    photos=pages;
+    options.saved(photos.length>0);
+  }
   function update(makePages) {
     if (readOnly||!options.canWrite()||pending.has(key)) return;
-    const task=Promise.resolve().then(makePages).then(async pages=>{
-      await window.XiangInk.writePhotos(key,pages);
-      photos=pages;
-      options.saved(photos.length>0);
-    }).catch(error=>options.notice(error.message||"照片保存失败。")).finally(()=>{
+    const task=Promise.resolve().then(makePages).then(savePages).catch(error=>options.notice(error.message||"扫描件保存失败。")).finally(()=>{
       pending.delete(key);
       if (section.isConnected) display();
     });
@@ -174,12 +163,19 @@ async function mount(section,options) {
       return;
     }
     update(async()=>{
-      const images=[];
-      for (const file of files) images.push(await encodePhoto(file));
-      const pages=photos.slice();
-      if (index===null) pages.push(...images);
-      else pages[index]=images[0];
-      return pages;
+      for (const file of files) {
+        const scan=await window.XiangScan.open(file,{
+          pageNumber:index===null?photos.length+1:index+1,
+          canWrite:()=>section.isConnected && options.canWrite()
+        });
+        if (!scan) break;
+        let data;
+        try { data=await encodeScan(scan); }
+        finally { scan.width=scan.height=1; }
+        const pages=photos.slice();
+        if (index===null) pages.push(data); else pages[index]=data;
+        await savePages(pages);
+      }
     });
   });
 }

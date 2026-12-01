@@ -1,9 +1,9 @@
-const CACHE = "xiang-exam-shell-v29";
+const CACHE = "xiang-exam-shell-v30";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;
 const SHELL = [
-  ENTRY, "./styles.css", "./core.js", "./pen.js", "./photos.js", "./paper.js", "./app.js", "./manifest.webmanifest",
+  ENTRY, "./styles.css", "./scan.css", "./core.js", "./pen.js", "./scan.js", "./photos.js", "./paper.js", "./app.js", "./manifest.webmanifest",
   "./icon-180.png", "./icon-192.png", "./icon-512.png"
 ];
 

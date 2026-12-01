@@ -284,8 +284,10 @@ function materialView(bank, id, paper=false) {
   const chart=m.chart?'<div class="chart"><h3>'+html(m.chart.title)+'</h3>'+m.chart.rows.map(([name,value])=>
     '<div class="chart-row"><span>'+html(name)+'</span><progress max="20" value="'+Math.min(20,Math.max(0,+value))+
     '"></progress><strong>'+html(value)+'</strong></div>').join("")+'</div>':"";
-  return '<aside class="material '+(paper?"paper-data":"panel")+'"><h2>'+html(m.title)+'</h2><p>'+lines(m.description)+
-    '</p>'+(m.image&&validImage(m.image)?'<img class="book-data-image" src="'+m.image+'" alt="本组资料图表">':'')+
+  const imageBlock=src=>src&&validImage(src)?'<img class="book-data-image" src="'+src+'" alt="本组资料图表">':'';
+  const content=Array.isArray(m.blocks)&&m.blocks.length?m.blocks.map(block=>block.type==="image"?imageBlock(block.image):'<p>'+lines(block.text)+'</p>').join(""):
+    '<p>'+lines(m.description)+'</p>'+imageBlock(m.image);
+  return '<aside class="material '+(paper?"paper-data":"panel")+'"><h2>'+html(m.title)+'</h2>'+content+
     (columns?'<div class="table-wrap" tabindex="0" aria-label="资料统计表"><table><thead><tr>'+columns+
     '</tr></thead><tbody>'+table+'</tbody></table></div>':'')+chart+'</aside>';
 }
@@ -324,14 +326,14 @@ function essay(a, task, review) {
     ' 字</span></label><textarea id="essay-answer-'+id+'" data-essay-answer maxlength="5000" spellcheck="false" placeholder="识别结果将在这里显示">'+
     html(answer)+'</textarea><label class="ink-touch"><input type="checkbox" data-use-transcription '+
     (a.textOverrides?.[task.id]?"checked":"")+'> 评分采用已校对文字</label>'+
-    '<p class="tiny muted">更换答卷照片后，交卷时会重新识别。</p></details>';
+    '<p class="tiny muted">更换答卷扫描件后，交卷时会重新识别。</p></details>';
   const reference=review?'<details class="reference" open><summary>参考作答与评分要点</summary><p>'+lines(task.model)+
     '</p><h4>评分要点</h4><p>'+html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>':"";
   return '<section class="essay-question" data-essay-question="'+id+'" aria-labelledby="essay-question-'+id+'">'+
     '<h3 id="essay-question-'+id+'">第 '+id+' 题 <small>'+task.points+' 分</small></h3><p class="stem">'+html(task.prompt)+'</p>'+
     '<p class="essay-instructions">'+html(task.instructions)+'</p>'+window.XiangPaper.sourceLine(task)+
     (!review||a.photoDrafts?.[task.id]?'<section class="photo-answer" data-photo-task="'+task.id+'">'+
-      '<h3>纸质答卷照片</h3></section>':"")+
+      '<h3>纸质答卷扫描</h3></section>':"")+
     (a.inkDrafts?.[task.id]?'<details class="reference"><summary>查看旧笔迹</summary><section class="ink-pad" data-ink-task="'+task.id+'">'+
       '<h3>原始手写答卷</h3></section></details>':"")+
     transcription+evaluation+reference+'</section>';
@@ -358,7 +360,7 @@ function essayBook(a,bank) {
     '<header class="paper-title"><h2 id="essay-document-title">申论'+(review?"复盘":"（"+html(a.paper.subtitle)+"）")+'</h2></header>'+
     '<section class="essay-materials"><h2 id="essay-material-title" tabindex="-1">给定资料</h2>'+materials+'</section>'+
     '<section class="essay-tasks"><h2 id="essay-task-title" tabindex="-1">作答要求</h2>'+
-    (review?"":'<p class="essay-upload-note">请用纸笔作答，按题添加照片。照片先保存在本机，交卷时发送评分。</p>')+
+    (review?"":'<p class="essay-upload-note">请用纸笔作答，按题扫描答卷。扫描件先保存在本机，交卷时发送评分。</p>')+
     tasks.map(task=>essay(a,task,review)).join("")+'</section></article>';
 }
 
@@ -448,7 +450,7 @@ function historyView() {
   };
   const cards=Array.from(byPaper,([id,{paper,latest}])=>{
     const activePaper=catalog.find(p=>p.id===id)||paper;
-    const retired=!catalog.some(p=>p.id===id);
+    const retired=published.some(p=>p.sealed)&&!catalog.some(p=>p.id===id);
     const titleId="history-paper-"+html(id);
     const subjects=Object.entries(sections).map(([section,meta])=>{
       const subjectId=titleId+"-"+section;
@@ -733,7 +735,7 @@ async function readInk(a,id) {
 
 async function previewInk(a,button) {
   const id=Number(button.dataset.recognize);
-  if (!a.inkDrafts?.[id]&&!a.photoDrafts?.[id]) return flash("请先添加本题的答卷照片。");
+  if (!a.inkDrafts?.[id]&&!a.photoDrafts?.[id]) return flash("请先添加本题的答卷扫描件。");
   if (!await confirm("识别本题作答","将本题答卷图片发给 Cloudflare 识别成文字，你可以校对结果。","开始识别")) return;
   const version=a.inkEdits?.[id];
   button.disabled=true;
@@ -1040,7 +1042,7 @@ document.addEventListener("click",async event=>{
       const message=(restart?"将新建一次考试。原记录仍可随备份导出。"+
         (paper.version!==original.paper.version?"新考试使用当前发布的 V"+paper.version+" 试卷。":""):"")+
         "时长 "+sections[section].minutes+" 分钟，切到后台也会继续计时。"+
-        (isEssay?" 请用纸笔作答并拍照。开始计时即同意交卷后（含到时自动交卷）将答卷照片和校对文字发给 Cloudflare 识别和评分。":"");
+        (isEssay?" 请用纸笔作答并扫描答卷。开始计时即同意交卷后（含到时自动交卷）将答卷扫描件和校对文字发给 Cloudflare 识别和评分。":"");
       if (!await confirm((restart?"重新开始":"开始")+sections[section].short,message,"开始计时")) return;
       const a=makeAttempt(paper,section);
       a.consent=isEssay;
@@ -1093,11 +1095,11 @@ document.addEventListener("click",async event=>{
     await render();
     app.querySelector("[data-mark]")?.focus({preventScroll:true});
   } else if (button.hasAttribute("data-submit")) {
-    if (window.XiangPhotos.whenReady(a.id)) return flash("正在保存答卷照片，请稍候。");
+    if (window.XiangPhotos.whenReady(a.id)) return flash("正在保存答卷扫描件，请稍候。");
     const missing=itemList(bank,a.section).length-totalAnswered(a);
     const isEssay=a.section==="essay";
     const message=(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+
-      (isEssay?" 联网后将答卷照片及校对文字发送给 Cloudflare 识别和评分。照片与成绩保存在本机。":" 交卷后立即判分。");
+      (isEssay?" 联网后将答卷扫描件及校对文字发送给 Cloudflare 识别和评分。扫描件与成绩保存在本机。":" 交卷后立即判分。");
     if (!await confirm("确认交卷",message,isEssay?"交卷并评分":"确认交卷")) return;
     a.consent=isEssay;
     await finish(a,bank);
