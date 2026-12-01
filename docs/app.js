@@ -112,12 +112,17 @@ async function updateCatalog(inform=false) {
     const value = await response.json();
     if (value.schema!==1 || !Array.isArray(value.papers) || !value.papers.every(validPaper) ||
       new Set(value.papers.map(p=>p.id)).size!==value.papers.length) throw new Error();
+    const changed=JSON.stringify(catalog)!==JSON.stringify(value.papers);
     catalog=value.papers;
     try { localStorage.setItem(catalogKey,JSON.stringify(catalog)); } catch {}
     if (inform) flash("已检查试卷更新。");
+    return changed;
   } catch {
     if (inform) flash("暂时无法刷新目录，已下载的试卷照常使用。");
   }
+}
+function refreshCatalogView(changed) {
+  if (changed && ["hall","history","result"].includes(route().screen)) return render();
 }
 async function examLayout(attempt, bank) {
   if (examLayouts.has(bank)) return examLayouts.get(bank);
@@ -142,6 +147,7 @@ function route() {
 const findAttempt = id => attempts.find(item=>item.id===id);
 const findPaper = id => catalog.find(p=>p.id===id)||selectedPapers.find(p=>p.id===id)||
   attempts.find(a=>a.paper.id===id)?.paper;
+const paperTitle = paper => catalog.find(p=>p.id===paper.id)?.title ?? paper.title;
 const currentAttempt = () => route().screen==="exam" ? findAttempt(route().id) : null;
 const answeredIds = attempt => new Set([
   ...Object.entries(attempt.answers).filter(([,text])=>text.trim()).map(([id])=>id),
@@ -313,7 +319,7 @@ function exam(a, bank) {
     '" data-jump="'+position+'" '+(isDisabled?"disabled":"")+'>'+caption+'</button>';
   return '<div class="exam-head"><div>'+(review?link("← 成绩","result",a.id,"back-link"):
     link("← 试卷","paper",a.paper.id,"back-link"))+'<h1>'+(review?"原卷复盘":sections[a.section].title)+
-    '</h1><p class="muted">'+html(a.paper.title)+' · V'+html(a.paper.version)+'</p></div><div class="exam-actions">'+
+    '</h1><p class="muted">'+html(paperTitle(a.paper))+' · V'+html(a.paper.version)+'</p></div><div class="exam-actions">'+
     (review?"":'<span class="timer" id="timer" role="timer">--:--:--</span><button class="button primary" data-submit>交卷</button>')+
     '</div></div>'+'<div class="exam-columns '+(material?"with-material":"")+'">'+material+
     '<div class="exam-work">'+choices(a,bank,question,review)+
@@ -348,7 +354,7 @@ function results(a, bank) {
   const duration=examDuration(a);
   const submitted=(a.manualOnly?"录入于 ":"已交卷 · ")+date(a.submittedAt)+(duration?" · "+duration:"");
   return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
-    a.paper.title+" · V"+a.paper.version,submitted)+
+    paperTitle(a.paper)+" · V"+a.paper.version,submitted)+
     '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
     mainScore+(manual||a.grade?' <small>/ 100</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
     '<div class="result-actions"><button class="button white" data-manual-result="'+html(a.id)+'">'+
@@ -497,7 +503,7 @@ function openScoreEntry(paper,section,attempt) {
   if (!paper||!Object.hasOwn(sections,section)||scoreDialog.open) return;
   scoreEntry={paper,section,attempt};
   document.querySelector("#score-entry-title").textContent="录入"+sections[section].short+"成绩";
-  document.querySelector("#score-entry-paper").textContent=paper.title;
+  document.querySelector("#score-entry-paper").textContent=paperTitle(paper);
   scoreInput.value=attempt&&hasManualScore(attempt)?String(attempt.manualScore):"";
   clearScore.hidden=!attempt||!hasManualScore(attempt)||attempt.manualOnly;
   scoreDialog.showModal();
@@ -573,7 +579,7 @@ async function removePaperHistory(id) {
 async function removeAttempt(id) {
   const original=findAttempt(id);
   if (!original || dialog.open) return;
-  if (!await confirm("删除考试记录",original.paper.title+" · "+sections[original.section].short+
+  if (!await confirm("删除考试记录",paperTitle(original.paper)+" · "+sections[original.section].short+
       "。确认后将从本设备删除这次考试的答卷、照片和成绩。","确认删除")) return;
   const attempt=findAttempt(id);
   if (!attempt) return;
@@ -891,9 +897,8 @@ document.addEventListener("click",async event=>{
   if (!button || button.disabled) return;
   const {selectPaper:selection,start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
   if (button.id==="refresh") {
-    await updateCatalog(true);
+    await updateCatalog(true).then(refreshCatalogView);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
-    if (["hall","history"].includes(route().screen)) render();
     return;
   }
   if (button.hasAttribute("data-update") && updateReady) {
@@ -1067,7 +1072,7 @@ window.addEventListener("hashchange",()=>render(true));
 window.addEventListener("online",()=>{
   tried.clear();
   attempts.forEach(a=>offerGrade(a));
-  updateCatalog().then(()=>{if(route().screen==="hall") render();});
+  updateCatalog().then(refreshCatalogView);
 });
 window.addEventListener("storage",event=>{
   if (event.key===usageKey&&route().screen==="hall") render();
@@ -1090,7 +1095,7 @@ async function init() {
   if (refreshNow) await updateCatalog();
   await expiredAttempts();
   await render();
-  if (!refreshNow) updateCatalog().then(()=>{if(route().screen==="hall") render();});
+  if (!refreshNow) updateCatalog().then(refreshCatalogView);
   attempts.forEach(a=>offerGrade(a));
   setInterval(()=>{timer();expiredAttempts();},1000);
   if (!("serviceWorker" in navigator)) return;
