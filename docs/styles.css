@@ -109,9 +109,6 @@ summary { font-weight:700; cursor:pointer; min-height:36px; padding:5px 0 }
 .question-controls { display:flex; gap:8px; justify-content:space-between; margin:14px 0 0; }
 .material h2 { font-size:18px }
 .material p { font-size:15px; margin-top:10px }
-.material-tabs { display:flex; gap:6px; margin:12px 0 0 }
-.reading { max-height:min(58vh,430px); overflow:auto; overscroll-behavior:contain; padding:12px 8px 5px 0; }
-.reading p { line-height:1.85 }
 .table-wrap { overflow:auto; margin-top:12px; }
 table { border-collapse:collapse; width:100%; font-size:13px; }
 th,td { border:1px solid var(--line); padding:7px 5px; text-align:center; font-variant-numeric:tabular-nums; min-width:48px; }
@@ -162,7 +159,6 @@ dialog::backdrop { background:#102b20a6 }
   .paper-card .button { margin-left:auto; }
   .history-actions { width:100%; justify-content:flex-end; }
   .two-col,.exam-columns.with-material { grid-template-columns:minmax(0,1fr) }
-  .reading { max-height:245px }
   .exam-head { align-items:flex-start }
   .exam-actions { gap:6px }
   .result-banner { flex-direction:column; align-items:flex-start }
@@ -219,10 +215,6 @@ dialog::backdrop { background:#102b20a6 }
 .book-heading ~ .book-pager .button,.book-heading .button {min-height:40px;padding-block:5px}
 .paper-sheet {background:white;border:1px solid #d9d9d2;border-radius:4px;box-shadow:0 4px 14px #4d554011;max-width:930px;margin:14px auto;min-width:0}
 .book-sheet img {display:block;width:100%;height:auto}
-.essay-sheet {padding:clamp(16px,3.3vw,34px);max-width:930px;margin:12px auto}
-.essay-sheet .ink-pad {background:#fff;padding:10px 0;border:none}
-.essay-sheet .ink-pad h3 {margin:0 0 9px}
-.essay-sheet .reference {padding:9px 12px;}
 
 .paper-progress {display:flex;justify-content:space-between;gap:12px;max-width:930px;margin:0 auto 12px;color:var(--soft);font-size:14px}
 .readable-sheet {padding:clamp(16px,4.4vw,46px);color:#181b18;font-family:"Songti SC","Noto Serif CJK SC","SimSun",serif;font-size:clamp(18px,2.55vw,21px);line-height:1.73;}
@@ -263,13 +255,14 @@ dialog::backdrop { background:#102b20a6 }
 .book-analysis dl {margin:7px 0 0;}
 .book-analysis dt {font-weight:700}
 .book-analysis dd {margin:0 0 7px;white-space:pre-wrap}
-.essay-sheet h2 small {font-size:.67em;margin-left:.25em}
-.essay-sheet .stem {font:inherit;margin:0 0 8px}
+.essay-question h3 small {font-size:.72em;margin-left:.35em}
+.essay-question .stem {font:inherit;margin:0 0 8px}
 .essay-instructions {font-size:.92em;color:#282c28;margin:0 0 16px}
-.essay-sheet .ink-pad h3 {font-family:var(--ui)}
+.essay-question .ink-pad {background:#fff;padding:10px 0;border:none}
+.essay-question .ink-pad h3 {font-family:var(--ui);margin:0 0 9px}
 .photo-answer {margin-top:23px;padding:17px 0 0;border-top:1px solid #a3a9a2;font:15px/1.5 var(--ui);}
 .photo-answer h3 {color:var(--ink);font-size:18px}
-.photo-hint,.photo-status {color:var(--soft);margin:7px 0}
+.photo-status {color:var(--soft);margin:7px 0}
 .photo-actions {display:flex;flex-wrap:wrap;gap:8px;margin:11px 0}
 .photo-pages {padding:0;margin:9px 0 0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(121px,1fr));gap:9px}
 .photo-pages li {min-width:0}
@@ -281,44 +274,23 @@ dialog::backdrop { background:#102b20a6 }
 .photo-viewer {width:min(900px,100% - 16px);max-height:calc(100dvh - 16px);padding:9px;overflow:auto}
 .photo-viewer form {text-align:right;margin-bottom:7px}
 .photo-viewer img {display:block;margin:auto;max-width:100%;max-height:calc(100dvh - 90px);object-fit:contain}
-.essay-sheet:has(.transcription),.essay-sheet:has(.transcription) :is(.ink-pad,.ink-hint,.ink-touch,button) {
-  user-select:none;
-  -webkit-user-select:none;
-  -webkit-touch-callout:none;
-}
-.essay-sheet:has(.transcription) textarea {
-  user-select:text;
-  -webkit-user-select:text;
-  -webkit-touch-callout:default;
-}
 .ink-stroke-active,.ink-stroke-active * {
   user-select:none!important;
   -webkit-user-select:none!important;
   -webkit-touch-callout:none!important;
 }
-.essay-sheet :is(.analysis,.reference,.draft) {background:#fff;border-radius:0}
-.essay-sheet :is(.analysis,.reference) {padding:12px 0;border-top:1px solid #a3a9a2}
+.essay-question :is(.analysis,.reference,.draft) {background:#fff;border-radius:0}
+.essay-question :is(.analysis,.reference) {padding:12px 0;border-top:1px solid #a3a9a2}
 .ink-toolbar,.ink-touch,.ink-hint,.ink-export {font-family:var(--ui)}
-.essay-spread {display:grid;grid-template-columns:minmax(224px,1fr) minmax(0,1.62fr);align-items:start;gap:14px}
-#workspace:has(.essay-spread) {width:min(1360px,100% - 28px)}
-#workspace:has(.essay-spread) .book-heading {max-width:none}
-.essay-source {min-width:0;position:sticky;top:10px}
-.essay-source .essay-material,.essay-spread .essay-sheet {max-width:none;margin:0;padding:clamp(13px,2.1vw,28px)}
-.essay-source .material-tabs {flex-wrap:wrap}
-.essay-source .reading {max-height:calc(100dvh - 163px);min-height:120px}
-.essay-source .reading p {font-family:"Songti SC","Noto Serif CJK SC","SimSun",serif;font-size:clamp(16px,1.7vw,19px);line-height:1.7}
-.essay-work {position:relative;min-width:0}
-.essay-task-heading {display:flex;align-items:baseline;gap:5px 12px;justify-content:space-between;flex-wrap:wrap;}
-.essay-counter {color:var(--soft);font:13px var(--ui);white-space:nowrap}
-.essay-material-toggle {display:none}
-.essay-pager {display:flex;align-items:center;gap:5px;justify-content:space-between;margin:12px 0;}
-@media(max-width:720px) {
-  .essay-spread {grid-template-columns:minmax(0,1fr);gap:8px}
-  .essay-material-toggle {display:inline-flex;justify-self:start}
-  .essay-source {display:none;position:static}
-  .essay-source.is-open {display:block}
-  .essay-source .reading {max-height:min(45vh,390px)}
-}
+.essay-document-nav {display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:930px;margin:0 auto 10px}
+.essay-document-nav #paper-progress {margin-left:auto;color:var(--soft);font-size:14px}
+.essay-document h2[tabindex] {margin:0 0 16px;padding-bottom:7px;border-bottom:1px solid #777e75;scroll-margin-top:16px}
+.essay-document :is(.essay-material-entry,.essay-question) h3 {font-size:1.07em;margin-bottom:8px}
+.essay-material-entry {margin-bottom:26px}
+.essay-material-entry p {margin-bottom:9px;text-indent:2em}
+.essay-tasks {margin-top:36px}
+.essay-upload-note {margin-bottom:20px;color:var(--soft);font:15px/1.5 var(--ui)}
+.essay-question+.essay-question {margin-top:28px;padding-top:22px;border-top:1px solid #a3a9a2}
 @media(max-width:540px) {
   .book-options:not(.long-options) {grid-template-columns:repeat(2,minmax(0,1fr))}
   .book-question {grid-template-columns:1.95em minmax(0,1fr);margin-bottom:20px}

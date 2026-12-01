@@ -183,15 +183,6 @@ function materialView(bank, id, paper=false) {
     '</tr></thead><tbody>'+table+'</tbody></table></div>'+chart+'</aside>';
 }
 
-function essayMaterial(bank, selected) {
-  const entry=bank.essay.materials.find(m=>m.id===selected)||bank.essay.materials[0];
-  return '<aside class="paper-sheet material essay-material" aria-label="给定资料"><h2>给定资料</h2><div class="material-tabs">'+
-    bank.essay.materials.map(m=>'<button class="number '+(m.id===entry.id?"current":"")+'" data-material="'+m.id+
-      '" aria-pressed="'+(m.id===entry.id)+'" aria-label="资料 '+m.id+'">'+m.id+'</button>').join("")+
-    '</div><div class="reading" tabindex="0" aria-label="资料 '+entry.id+' 正文"><h3>资料 '+entry.id+'</h3>'+
-    entry.text.split("\n").map(t=>"<p>"+html(t)+"</p>").join("")+'</div></aside>';
-}
-
 function choices(a, bank, q, review) {
   const unit=bank.modules.find(m=>q.id>=m.from&&q.id<=m.to);
   return '<section class="panel question"><p class="label">'+html(unit.name)+' · 单项选择</p>'+
@@ -210,7 +201,8 @@ function choices(a, bank, q, review) {
       '</dl></section>':"")+'</section>';
 }
 
-function essay(a, task, review, progress) {
+function essay(a, task, review) {
+  const id=task.id;
   const answer=a.grade?.transcriptions?.[task.id] || a.answers[task.id] || "";
   const grade=a.grade?.items?.find(item=>item.id===task.id);
   const evaluation=grade?'<section class="analysis"><h3>'+score(grade.score)+' / '+grade.max+' 分</h3><p>'+
@@ -220,16 +212,16 @@ function essay(a, task, review, progress) {
   const transcription=review?
     '<details class="reference"><summary>评分所用文字</summary><p class="draft">'+(answer?lines(answer):"暂未生成")+'</p></details>':
     '<details class="reference transcription"><summary>识别与校对</summary>'+
-    '<div class="import-line"><button class="button secondary" data-recognize>识别本题作答</button></div>'+
-    '<label for="essay-answer" class="editor-label">校对文字 <span id="word-count">'+charCount(answer)+' / '+task.max+
-    ' 字</span></label><textarea id="essay-answer" maxlength="5000" spellcheck="false" placeholder="识别结果将在这里显示">'+
-    html(answer)+'</textarea><label class="ink-touch"><input type="checkbox" id="use-transcription" '+
+    '<div class="import-line"><button class="button secondary" data-recognize="'+id+'">识别本题作答</button></div>'+
+    '<label for="essay-answer-'+id+'" class="editor-label">校对文字 <span data-word-count>'+charCount(answer)+' / '+task.max+
+    ' 字</span></label><textarea id="essay-answer-'+id+'" data-essay-answer maxlength="5000" spellcheck="false" placeholder="识别结果将在这里显示">'+
+    html(answer)+'</textarea><label class="ink-touch"><input type="checkbox" data-use-transcription '+
     (a.textOverrides?.[task.id]?"checked":"")+'> 评分采用已校对文字</label>'+
     '<p class="tiny muted">更换答卷照片后，交卷时会重新识别。</p></details>';
   const reference=review?'<details class="reference" open><summary>参考作答与评分要点</summary><p>'+lines(task.model)+
     '</p><h4>评分要点</h4><p>'+html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>':"";
-  return '<section class="question paper-sheet essay-sheet readable-sheet"><div class="essay-task-heading"><h2 id="question-title" tabindex="-1">第 '+
-    task.id+' 题 <small>'+task.points+' 分</small></h2>'+progress+'</div><p class="stem">'+html(task.prompt)+'</p>'+
+  return '<section class="essay-question" data-essay-question="'+id+'" aria-labelledby="essay-question-'+id+'">'+
+    '<h3 id="essay-question-'+id+'">第 '+id+' 题 <small>'+task.points+' 分</small></h3><p class="stem">'+html(task.prompt)+'</p>'+
     '<p class="essay-instructions">'+html(task.instructions)+'</p>'+
     (!review||a.photoDrafts?.[task.id]?'<section class="photo-answer" data-photo-task="'+task.id+'">'+
       '<h3>纸质答卷照片</h3></section>':"")+
@@ -250,19 +242,20 @@ function bookHeading(a) {
 function essayBook(a,bank) {
   const review=a.submittedAt!==null;
   const tasks=bank.essay.tasks;
-  const position=review?a.essayReviewTask||Math.max(1,(a.reviewPage||4)-3):a.current;
-  const task=tasks[position-1]||tasks[0];
-  const selected=a.essayMaterial||[1,3,5][(a.bookPage||1)-1]||1;
-  const progress=review?"":'<span class="essay-counter" id="paper-progress">'+totalAnswered(a)+' / '+tasks.length+' 已作答</span>';
-  const step=(target,caption)=>'<button class="button secondary" data-essay-task="'+target+'"'+
-    (target<1||target>tasks.length?" disabled":"")+'>'+caption+'</button>';
-  const pager='<div class="essay-pager" role="group" aria-label="申论题目">'+step(task.id-1,"上一题")+
-    '<span>第 '+task.id+' / '+tasks.length+' 题</span>'+step(task.id+1,"下一题")+'</div>';
-  return bookHeading(a)+'<div class="essay-spread">'+
-    '<button type="button" class="button secondary essay-material-toggle" aria-controls="essay-source" aria-expanded="false" data-show-material>展开给定资料</button>'+
-    '<div class="essay-source" id="essay-source">'+essayMaterial(bank,selected)+'</div>'+
-    '<div class="essay-work">'+essay(a,task,review,progress)+pager+'</div></div>';
+  const materials=bank.essay.materials.map(entry=>'<section class="essay-material-entry"><h3>资料 '+entry.id+'</h3>'+
+    entry.text.split("\n").map(t=>"<p>"+html(t)+"</p>").join("")+'</section>').join("");
+  const progress=review?"":'<span id="paper-progress">'+totalAnswered(a)+' / '+tasks.length+' 已作答</span>';
+  const navigation='<div class="essay-document-nav"><button class="button secondary" data-essay-scroll="essay-material-title">给定资料</button>'+
+    '<button class="button secondary" data-essay-scroll="essay-task-title">作答要求</button>'+progress+'</div>';
+  return bookHeading(a)+navigation+'<article class="paper-sheet readable-sheet essay-document" aria-labelledby="essay-document-title">'+
+    '<header class="paper-title"><h2 id="essay-document-title">申论'+(review?"复盘":"（"+html(a.paper.subtitle)+"）")+'</h2></header>'+
+    '<section class="essay-materials"><h2 id="essay-material-title" tabindex="-1">给定资料</h2>'+materials+'</section>'+
+    '<section class="essay-tasks"><h2 id="essay-task-title" tabindex="-1">作答要求</h2>'+
+    (review?"":'<p class="essay-upload-note">请用纸笔作答，按题添加照片。照片先保存在本机，交卷时发送评分。</p>')+
+    tasks.map(task=>essay(a,task,review)).join("")+'</section></article>';
 }
+
+const essayQuestion=id=>app.querySelector('[data-essay-question="'+id+'"]');
 
 function examBook(a, bank) {
   const pages=window.XiangPaper.pages(bank,a.section).length;
@@ -360,14 +353,12 @@ async function render(focus=false) {
   }
   if (token!==revision) return;
   app.innerHTML=view;
-  const photos=app.querySelector("[data-photo-task]");
-  const ink=app.querySelector(".ink-pad");
-  if (photos) {
-    const target=currentAttempt();
+  const target=currentAttempt();
+  for (const photos of app.querySelectorAll("[data-photo-task]")) {
     const number=Number(photos.dataset.photoTask);
     const task=presentedBank.essay.tasks[number-1];
     window.XiangPhotos.mount(photos,{
-      key:target.id+"/"+number,attemptId:target.id,
+      key:target.id+"/"+number,
       readOnly:target.submittedAt!==null,canWrite:()=>target.submittedAt===null&&Date.now()<target.deadline,
       limit:Math.ceil(task.max/320)+1,hasLegacy:target.inkDrafts?.[number],hasPhotos:target.photoDrafts?.[number],notice:flash,saved:hasPhotos=>{
         (target.photoDrafts??={})[number]=hasPhotos;
@@ -377,13 +368,16 @@ async function render(focus=false) {
         const stale=target.previewTexts?.[number]===target.answers[number]&&Object.hasOwn(target.previewTexts||{},number);
         if(target.previewTexts) delete target.previewTexts[number];
         if(stale) delete target.answers[number];
-        if(currentAttempt()?.id===target.id&&target.current===number) {
-          const useText=app.querySelector("#use-transcription");
+        const question=currentAttempt()?.id===target.id?essayQuestion(number):null;
+        if(question) {
+          const useText=question.querySelector("[data-use-transcription]");
           if(useText) useText.checked=false;
-          const editor=app.querySelector("#essay-answer");
+          const editor=question.querySelector("[data-essay-answer]");
           if(stale&&editor) {
             editor.value="";
-            app.querySelector("#word-count").textContent="0 / "+task.max+" 字";
+            const counter=question.querySelector("[data-word-count]");
+            counter.textContent="0 / "+task.max+" 字";
+            counter.classList.remove("over-limit");
           }
           updateProgress(target);
         }
@@ -391,8 +385,7 @@ async function render(focus=false) {
       }
     });
   }
-  if (ink) {
-    const target=currentAttempt();
+  for (const ink of app.querySelectorAll(".ink-pad")) {
     const number=Number(ink.dataset.inkTask);
     window.XiangInk.mount(ink,target.id+"/"+number,{
       readOnly:true,canWrite:()=>false
@@ -513,7 +506,7 @@ async function readInk(a,id) {
 }
 
 async function previewInk(a,button) {
-  const id=a.current;
+  const id=Number(button.dataset.recognize);
   if (!a.inkDrafts?.[id]&&!a.photoDrafts?.[id]) return flash("请先添加本题的答卷照片。");
   if (!await confirm("识别本题作答","将本题答卷图片发给 Cloudflare 识别成文字，你可以校对结果。","开始识别")) return;
   const version=a.inkEdits?.[id];
@@ -523,11 +516,12 @@ async function previewInk(a,button) {
     if (!endpoint.pathname.endsWith("/grade")) throw new Error("识别服务地址无效。");
     endpoint.pathname=endpoint.pathname.slice(0,-6)+"/recognize";
     const data=await sendGrading(endpoint,a,{[id]:await readInk(a,id)});
-    if (currentAttempt()?.id!==a.id || a.current!==id || a.submittedAt!==null) return;
+    if (currentAttempt()?.id!==a.id || a.submittedAt!==null) return;
     if (version!==a.inkEdits?.[id]) return flash("笔迹已改动，请重新识别。");
     const value=data.transcriptions?.[id];
     if (typeof value!=="string" || !value.trim()) throw new Error("手写识别未返回文字。");
-    const editor=app.querySelector("#essay-answer");
+    const editor=essayQuestion(id)?.querySelector("[data-essay-answer]");
+    if (!editor) return;
     (a.previewTexts??={})[id]=value;
     editor.value=value;
     editor.dispatchEvent(new Event("input",{bubbles:true}));
@@ -633,7 +627,7 @@ async function restore(input) {
 document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
-  const {start,id,download,restart,jump,material,letter,grade,bookPage,essayTask}=button.dataset;
+  const {start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
   if (button.id==="refresh") {
     await updateCatalog(true);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
@@ -708,19 +702,10 @@ document.addEventListener("click",async event=>{
   const bank=packs.get(keyOf(a.paper));
   if (!bank) return;
   if (a.submittedAt===null && Date.now()>=a.deadline) return finish(a,bank);
-  if (button.hasAttribute("data-show-material")) {
-    const open=app.querySelector("#essay-source").classList.toggle("is-open");
-    button.setAttribute("aria-expanded",String(open));
-    button.textContent=open?"收起给定资料":"展开给定资料";
-    return;
-  }
-  if (essayTask && a.section==="essay") {
-    const number=Number(essayTask);
-    if (!bank.essay.tasks[number-1]) return;
-    if (a.submittedAt===null) a.current=number;
-    else a.essayReviewTask=number;
-    save();await render();window.scrollTo(0,0);
-    app.querySelector("#question-title")?.focus({preventScroll:true});
+  if (essayScroll) {
+    const heading=document.getElementById(essayScroll);
+    heading?.focus({preventScroll:true});
+    heading?.scrollIntoView({block:"start"});
     return;
   }
   if (bookPage) {
@@ -734,13 +719,6 @@ document.addEventListener("click",async event=>{
     return;
   }
   if (button.hasAttribute("data-recognize") && a.submittedAt===null) return previewInk(a,button);
-  if (material) {
-    a.essayMaterial=Number(material);
-    save();
-    app.querySelector(".essay-material").outerHTML=essayMaterial(bank,a.essayMaterial);
-    app.querySelector('[data-material="'+a.essayMaterial+'"]')?.focus({preventScroll:true});
-    return;
-  }
   if (jump && +jump>=1 && +jump<=itemList(bank,a.section).length) {
     a.current=+jump;
     save();
@@ -773,13 +751,15 @@ document.addEventListener("click",async event=>{
 });
 
 app.addEventListener("input",event=>{
-  if (event.target.id!=="essay-answer") return;
+  const editor=event.target;
+  if (!editor.hasAttribute("data-essay-answer")) return;
   const a=currentAttempt();
   if (!a || a.submittedAt!==null || Date.now()>=a.deadline) return;
-  const task=packs.get(keyOf(a.paper)).essay.tasks[a.current-1];
-  a.answers[task.id]=event.target.value;
-  const count=charCount(event.target.value);
-  const counter=app.querySelector("#word-count");
+  const question=editor.closest("[data-essay-question]");
+  const task=packs.get(keyOf(a.paper)).essay.tasks[Number(question.dataset.essayQuestion)-1];
+  a.answers[task.id]=editor.value;
+  const count=charCount(editor.value);
+  const counter=question.querySelector("[data-word-count]");
   counter.textContent=count+" / "+task.max+" 字";
   counter.classList.toggle("over-limit",count>task.max);
   updateProgress(a);
@@ -796,13 +776,14 @@ app.addEventListener("change",async event=>{
     a.current=id; updateProgress(a); save(); return;
   }
   if (file.id==="backup-file") return restore(file);
-  if (file.id==="use-transcription") {
+  if (file.hasAttribute("data-use-transcription")) {
     const a=currentAttempt();
     if (!a||a.submittedAt!==null) return;
-    if (file.checked&&!a.answers[a.current]?.trim()) {
+    const id=file.closest("[data-essay-question]").dataset.essayQuestion;
+    if (file.checked&&!a.answers[id]?.trim()) {
       file.checked=false; return flash("请先完成识别或输入校对文字。");
     }
-    (a.textOverrides??={})[a.current]=file.checked;
+    (a.textOverrides??={})[id]=file.checked;
     save();
     return;
   }

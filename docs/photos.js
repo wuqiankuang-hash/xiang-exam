@@ -69,10 +69,9 @@ async function encodePhoto(file) {
 }
 
 async function mount(section,options) {
-  const {key,attemptId,readOnly,limit}=options;
+  const {key,readOnly,limit}=options;
   section.insertAdjacentHTML("beforeend",
-    (readOnly?"":'<p class="photo-hint">在纸上作答，按页拍清楚。照片先保存在本机，交卷时发送评分。</p>'+
-      '<div class="photo-actions"><button type="button" class="button primary" data-photo-camera>拍照上传</button>'+
+    (readOnly?"":'<div class="photo-actions"><button type="button" class="button primary" data-photo-camera>拍照上传</button>'+
       '<button type="button" class="button secondary" data-photo-library>从相册选择</button></div>'+
       '<input type="file" class="photo-camera-input" accept="image/*" capture="environment" hidden aria-label="拍摄答卷">'+
       '<input type="file" class="photo-library-input" accept="image/*" multiple hidden aria-label="选择答卷照片">')+
@@ -89,7 +88,7 @@ async function mount(section,options) {
   let replace=null;
 
   function display() {
-    const saving=pending.has(attemptId);
+    const saving=pending.has(key);
     status.textContent=saving?"正在处理照片…":photos.length?"已添加 "+photos.length+" 页"+
       (readOnly?"":"（最多 "+limit+" 页）"):(readOnly?"找不到本机答卷照片。":options.hasLegacy?
         "已保留本题旧笔迹。上传照片后，本题按照片识别。":"尚未添加照片（最多 "+limit+" 页）");
@@ -108,6 +107,8 @@ async function mount(section,options) {
   status.textContent="正在读取答卷照片…";
   for (const button of addButtons) button.disabled=true;
   try {
+    const saving=pending.get(key);
+    if (saving) await saving;
     photos=(await window.XiangInk.readPhotos(key)).filter(validPhoto);
   } catch {
     status.textContent="本机暂时无法读取或保存照片。";
@@ -118,16 +119,16 @@ async function mount(section,options) {
   display();
 
   function update(makePages) {
-    if (readOnly||!options.canWrite()||pending.has(attemptId)) return;
+    if (readOnly||!options.canWrite()||pending.has(key)) return;
     const task=Promise.resolve().then(makePages).then(async pages=>{
       await window.XiangInk.writePhotos(key,pages);
       photos=pages;
       options.saved(photos.length>0);
     }).catch(error=>options.notice(error.message||"照片保存失败。")).finally(()=>{
-      pending.delete(attemptId);
+      pending.delete(key);
       if (section.isConnected) display();
     });
-    pending.set(attemptId,task);
+    pending.set(key,task);
     display();
   }
 
@@ -183,5 +184,10 @@ async function mount(section,options) {
   });
 }
 
-window.XiangPhotos={mount,whenReady:id=>pending.get(id)};
+function whenReady(id) {
+  const tasks=[...pending].filter(([key])=>key.startsWith(id+"/")).map(([,task])=>task);
+  return tasks.length?Promise.all(tasks):undefined;
+}
+
+window.XiangPhotos={mount,whenReady};
 })();
