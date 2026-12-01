@@ -277,6 +277,11 @@ dialog::backdrop { background:#102b20a6 }
   -webkit-user-select:text;
   -webkit-touch-callout:default;
 }
+.ink-stroke-active,.ink-stroke-active * {
+  user-select:none!important;
+  -webkit-user-select:none!important;
+  -webkit-touch-callout:none!important;
+}
 .essay-sheet :is(.analysis,.reference,.draft) {background:#fff;border-radius:0}
 .essay-sheet :is(.analysis,.reference) {padding:12px 0;border-top:1px solid #a3a9a2}
 .ink-toolbar,.ink-touch,.ink-hint,.ink-export {font-family:var(--ui)}

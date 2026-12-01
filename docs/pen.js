@@ -5,10 +5,62 @@ const WIDTH=780;
 const HEIGHT=540;
 const PIXEL_RATIO=2.5;
 const DEFAULT_DIAMETER=2.65;
+const SELECTION_GRACE_MS=550;
 let database;
 const writes=new Map();
+let writingGesture=null;
+let selectionTimer=null;
 const pageSize=32;
 const gridLeft=6, gridTop=14, gridRight=gridLeft+24*pageSize, gridBottom=gridTop+16*pageSize;
+
+function cancelNativeAction(event) {
+  if (event.cancelable) event.preventDefault();
+}
+function lockedSelection() {
+  return writingGesture!==null||selectionTimer!==null;
+}
+function clearPageSelection() {
+  const selection=window.getSelection();
+  if (selection&&!selection.isCollapsed) selection.removeAllRanges();
+}
+function blockOtherTouch(event) {
+  if (writingGesture&&event.target!==writingGesture.canvas) cancelNativeAction(event);
+}
+function beginWriting(canvas,pointerId,finish) {
+  if (selectionTimer!==null) clearTimeout(selectionTimer);
+  selectionTimer=null;
+  writingGesture={canvas,pointerId,finish};
+  document.documentElement.classList.add("ink-stroke-active");
+  clearPageSelection();
+  // WebKit can handle a second contact through compatibility touch events.
+  document.addEventListener("touchstart",blockOtherTouch,{capture:true,passive:false});
+  document.addEventListener("touchmove",blockOtherTouch,{capture:true,passive:false});
+}
+function endWriting(canvas,pointerId) {
+  if (writingGesture?.canvas!==canvas||writingGesture.pointerId!==pointerId) return;
+  writingGesture=null;
+  document.removeEventListener("touchstart",blockOtherTouch,true);
+  document.removeEventListener("touchmove",blockOtherTouch,true);
+  selectionTimer=setTimeout(()=>{
+    selectionTimer=null;
+    document.documentElement.classList.remove("ink-stroke-active");
+  },SELECTION_GRACE_MS);
+}
+for (const type of ["selectstart","contextmenu","dragstart"]) document.addEventListener(type,event=>{
+  if (lockedSelection()) cancelNativeAction(event);
+},true);
+document.addEventListener("selectionchange",()=>{
+  if (lockedSelection()) clearPageSelection();
+});
+for (const type of ["pointerup","pointercancel","lostpointercapture"]) document.addEventListener(type,event=>{
+  if (writingGesture?.pointerId===event.pointerId) writingGesture.finish(event);
+});
+function finishInterruptedStroke() {
+  if (writingGesture) writingGesture.finish({pointerId:writingGesture.pointerId});
+}
+window.addEventListener("blur",finishInterruptedStroke);
+document.addEventListener("visibilitychange",()=>{if(document.hidden) finishInterruptedStroke();});
+
 function open() {
   if (!database) database=new Promise((resolve,reject)=>{
     const request=indexedDB.open("xiang-exam-ink",1);
@@ -121,7 +173,7 @@ async function mount(details,key,options) {
   const readOnly=options.readOnly;
   if (!readOnly) {
     const surface=details.closest(".essay-sheet")||details;
-    const acceptsSelection=target=>target.closest("textarea, input:not([type='checkbox'])");
+    const acceptsSelection=target=>target instanceof Element&&target.closest("textarea, input:not([type='checkbox'])");
     const preventSelection=event=>{if (!acceptsSelection(event.target)) event.preventDefault();};
     for (const type of ["selectstart","contextmenu","dragstart"]) surface.addEventListener(type,preventSelection);
     surface.addEventListener("pointerdown",event=>{
@@ -321,6 +373,10 @@ async function mount(details,key,options) {
     });
   };
 
+  if (!readOnly) {
+    canvas.addEventListener("touchstart",cancelNativeAction,{passive:false});
+    canvas.addEventListener("touchmove",cancelNativeAction,{passive:false});
+  }
   canvas.addEventListener("pointerdown",event=>{
     if (activeId!==null || event.button!==0) return;
     if (tool==="pan" || event.pointerType==="touch"&&!touch?.checked) {
@@ -334,7 +390,8 @@ async function mount(details,key,options) {
     dragging=null;
     event.preventDefault();
     activeId=event.pointerId;
-    canvas.setPointerCapture(activeId);
+    try { canvas.setPointerCapture(activeId); } catch {}
+    beginWriting(canvas,activeId,end);
     lastPoint=point(event);
     beforeEdit=draft.pages[draft.selected];
     if (tool==="erase") {
@@ -376,6 +433,7 @@ async function mount(details,key,options) {
   const end=event=>{
     if (dragging?.id===event.pointerId) dragging=null;
     if(event.pointerId!==activeId) return;
+    endWriting(canvas,activeId);
     if (stroke) {
       clearPreview();
       strokeTail(ctx,stroke);
