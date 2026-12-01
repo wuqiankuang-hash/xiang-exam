@@ -43,6 +43,7 @@ const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
 const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
   typeof p.title==="string" && typeof p.subtitle==="string" && Number.isInteger(p.objectiveCount) && Number.isInteger(p.essayCount) && /^[a-f0-9]{64}$/.test(p.sha256) &&
   (p.layoutFor===undefined || Array.isArray(p.layoutFor)&&p.layoutFor.every(version=>typeof version==="string"&&/^\d+\.\d+\.\d+$/.test(version))) &&
+  (p.essaySheet===undefined || p.essaySheet==="papers/"+p.id+".v"+p.version+".essay-answer-sheet.pdf") &&
   p.path==="papers/"+p.id+".v"+p.version+".json";
 const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
@@ -146,6 +147,11 @@ function hall() {
 }
 
 const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
+function essaySheetLink(paper) {
+  const edition=catalog.find(p=>p.id===paper.id&&(p.version===paper.version||p.layoutFor?.includes(paper.version)));
+  const path=paper.essaySheet||edition?.essaySheet;
+  return path?'<a class="button secondary" href="./'+html(path)+'" download="湖南省考模拟卷-申论答题卡.pdf">下载申论答题卡</a>':"";
+}
 
 async function paperView(id) {
   const paper = catalog.find(p=>p.id===id);
@@ -159,7 +165,8 @@ async function paperView(id) {
     const start=ongoing?link("继续考试","exam",ongoing.id)+restartButton(ongoing.id):
       '<button class="button primary" data-start="'+section+'" data-id="'+id+'">'+(last?"重考此科":"开始"+meta.short)+'</button>';
     return '<section class="panel section-card"><p class="label">'+meta.minutes+' 分钟</p><h2>'+meta.title+
-      '</h2><p class="muted">'+text+'</p><div class="actions">'+start+(last?link("上次成绩","result",last.id,"text-link"):"")+'</div></section>';
+      '</h2><p class="muted">'+text+'</p><div class="actions">'+start+(section==="essay"?essaySheetLink(paper):"")+
+      (last?link("上次成绩","result",last.id,"text-link"):"")+'</div></section>';
   }).join("");
   return link("← 试卷大厅","hall","","back-link")+heading(paper.title,"行测、申论分别计时和交卷。",paper.subtitle)+
     '<div class="paper-meta"><span class="state">V'+html(paper.version)+'</span><span>'+html(paper.released)+
@@ -231,7 +238,7 @@ function essay(a, task, review, progress) {
     task.id+' 题 <small>'+task.points+' 分</small></h2>'+progress+'</div><p class="stem">'+html(task.prompt)+'</p>'+
     '<p class="essay-instructions">'+html(task.instructions)+'</p>'+
     (!review||a.photoDrafts?.[task.id]?'<section class="photo-answer" data-photo-task="'+task.id+'">'+
-      '<h3>纸质答卷照片</h3></section>':"")+
+      '<div class="photo-answer-heading"><h3>纸质答卷照片</h3>'+(review?"":essaySheetLink(a.paper))+'</div></section>':"")+
     (a.inkDrafts?.[task.id]?'<details class="reference"><summary>查看旧笔迹</summary><section class="ink-pad" data-ink-task="'+task.id+'">'+
       '<h3>原始手写答卷</h3></section></details>':"")+
     transcription+evaluation+reference+'</section>';

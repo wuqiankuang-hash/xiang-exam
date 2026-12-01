@@ -1,8 +1,11 @@
-const CACHE = "xiang-exam-shell-v12";
+const CACHE = "xiang-exam-shell-v13";
 const ENTRY = new URL("./index.html", self.location.href).href;
+const SCOPE_PATH = new URL(self.registration.scope).pathname;
+const ENTRY_PATH = new URL(ENTRY).pathname;
 const SHELL = [
   ENTRY, "./styles.css", "./core.js", "./pen.js", "./photos.js", "./paper.js", "./app.js", "./manifest.webmanifest",
-  "./icon-180.png", "./icon-192.png", "./icon-512.png"
+  "./icon-180.png", "./icon-192.png", "./icon-512.png",
+  "./papers/hn-2027-original-001.v1.2.0.essay-answer-sheet.pdf"
 ];
 
 self.addEventListener("install", event => {
@@ -20,7 +23,8 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
-  if (request.mode === "navigate") {
+  const path = new URL(request.url).pathname;
+  if (request.mode === "navigate" && (path===SCOPE_PATH || path===ENTRY_PATH)) {
     event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(ENTRY)) || fetch(request)));
     return;
   }
