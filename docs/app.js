@@ -1,0 +1,623 @@
+(() => {
+"use strict";
+
+const { sections, itemList, charCount, makeAttempt, submit, otherAttempts, normalizeGrade } = window.XiangExam;
+const app = document.querySelector("#workspace");
+const dialog = document.querySelector("#confirm");
+const notice = document.querySelector("#notice");
+const updates = document.querySelector("#updates");
+const attemptsKey = "xiang-exam-attempts-v1";
+const catalogKey = "xiang-exam-catalog-v1";
+const packs = new Map();
+const runningGrades = new Set();
+const tried = new Set();
+const activeRequests = new Map();
+let attempts = read(attemptsKey, []);
+let catalog = read(catalogKey, []);
+let materialNumber = 1;
+let revision = 0;
+let busy = false;
+let waitingWorker;
+let reopenAfterUpdate = false;
+let noticeTimer;
+
+function read(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function save() {
+  try { localStorage.setItem(attemptsKey,JSON.stringify(attempts)); return true; }
+  catch { flash("保存失败。请在考试记录导出答卷备份。"); return false; }
+}
+function flash(message) {
+  notice.textContent = message;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(()=>{notice.textContent="";},4800);
+}
+const html = s => String(s ?? "").replace(/[&<>"']/g, key => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[key]);
+const lines = s => html(s).replace(/\n/g,"<br>");
+const date = v => new Intl.DateTimeFormat("zh-CN",{dateStyle:"medium",timeStyle:"short"}).format(v);
+const score = v => Number(v).toLocaleString("zh-CN",{maximumFractionDigits:1});
+const keyOf = p => p.id+"@"+p.version;
+const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
+const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
+  typeof p.title==="string" && typeof p.subtitle==="string" && Number.isInteger(p.objectiveCount) && Number.isInteger(p.essayCount) && /^[a-f0-9]{64}$/.test(p.sha256) &&
+  p.path==="papers/"+p.id+".v"+p.version+".json";
+const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
+const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
+  Array.isArray(b.modules) && Array.isArray(b.materials) && Array.isArray(b.essay?.materials) &&
+  b.essay?.tasks?.length && b.questions.every((q,i)=>q.id===i+1 && q.stem && /^[A-D]$/.test(q.answer) &&
+    q.analysis && ["A","B","C","D"].every(l=>typeof q.options?.[l]==="string") &&
+    (!q.image || validImage(q.image)) && (!q.optionImages || ["A","B","C","D"].every(l=>validImage(q.optionImages[l]))));
+
+async function getPack(paper, download = false) {
+  if (!validPaper(paper)) throw new Error("试卷版本无效");
+  const key = keyOf(paper);
+  if (packs.has(key)) return packs.get(key);
+  if (activeRequests.has(key)) return activeRequests.get(key);
+  const task = (async ()=>{
+    const store = await caches.open("xiang-exam-paper-versions");
+    let response = await store.match(paper.path);
+    const cached = !!response;
+    if (!response && download) response = await fetch(paper.path,{cache:"no-cache"});
+    if (!response) return null;
+    if (!response.ok) throw new Error("试卷下载失败");
+    const raw = await response.clone().arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",raw));
+    const hash = Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
+    if (hash!==paper.sha256) throw new Error("试卷校验未通过");
+    const bank = JSON.parse(new TextDecoder().decode(raw));
+    if (!validBank(bank)) throw new Error("试卷内容格式有误");
+    if (!cached) await store.put(paper.path,response);
+    packs.set(key,bank);
+    return bank;
+  })().finally(()=>activeRequests.delete(key));
+  activeRequests.set(key,task);
+  return task;
+}
+
+async function updateCatalog(inform=false) {
+  try {
+    const response = await fetch("./papers/catalog.json",{cache:"no-store"});
+    if (!response.ok) throw new Error();
+    const value = await response.json();
+    if (value.schema!==1 || !Array.isArray(value.papers) || !value.papers.every(validPaper) ||
+      new Set(value.papers.map(p=>p.id)).size!==value.papers.length) throw new Error();
+    catalog=value.papers;
+    try { localStorage.setItem(catalogKey,JSON.stringify(catalog)); } catch {}
+    if (inform) flash("已检查试卷更新。");
+  } catch {
+    if (inform) flash("暂时无法刷新目录，已下载的试卷照常使用。");
+  }
+}
+const url = (screen,id="") => "#"+screen+(id?"/"+encodeURIComponent(id):"");
+const go = (screen,id) => { location.hash=url(screen,id); };
+function route() {
+  const [screen,id] = location.hash.slice(1).split("/");
+  return { screen:["hall","paper","exam","result","history"].includes(screen)?screen:"hall",id };
+}
+const findAttempt = id => attempts.find(item=>item.id===id);
+const currentAttempt = () => route().screen==="exam" ? findAttempt(route().id) : null;
+const totalAnswered = attempt => Object.values(attempt.answers).filter(a=>a.trim()).length;
+const link = (caption,screen,id,classes="button primary") => '<a class="'+classes+'" href="'+url(screen,id)+'">'+caption+'</a>';
+const heading = (title,detail,kicker="") => '<div class="page-heading">'+(kicker?'<p class="kicker">'+html(kicker)+'</p>':"")+
+  "<h1>"+html(title)+"</h1>"+(detail?"<p>"+html(detail)+"</p>":"")+"</div>";
+
+function hall() {
+  const rows = catalog.map(p=>'<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
+    '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h3>'+html(p.title)+
+    '</h3><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p></div>'+
+    link("选择此卷 →","paper",p.id)+'</article>').join("");
+  return '<section class="hero">'+heading("试卷大厅","自行选卷开考，按正式时间练完整套试卷。","2027 湖南省考")+
+    '<div class="hero-art" aria-hidden="true"><div class="orb"></div><div class="art-sheet back"></div>'+
+    '<div class="art-sheet front"><div class="paper-seal">湘</div><div class="ink wide"></div><div class="ink"></div>'+
+    '<div class="fake-grid">'+'<i></i>'.repeat(12)+'</div></div><span class="art-check">✓</span></div></section>'+
+    '<div class="section-heading"><h2>已发布试卷</h2><span>'+catalog.length+' 套</span></div><div class="paper-list">'+
+    (rows||'<div class="empty">试卷目录暂不可用。首次使用请联网后点「检查更新」。</div>')+'</div>';
+}
+
+async function paperView(id) {
+  const paper = catalog.find(p=>p.id===id);
+  if (!paper) throw new Error("试卷暂不可用");
+  const downloaded = !!await getPack(paper);
+  const cards = Object.entries(sections).map(([section,meta])=>{
+    const history=otherAttempts(attempts,id,section);
+    const ongoing=history.find(item=>item.submittedAt===null);
+    const last=history.find(item=>item.submittedAt!==null);
+    const text=section==="objective"?"交卷后在本机即时判分":"交卷后按评分细则 AI 估分";
+    const start=ongoing?link("继续考试","exam",ongoing.id):
+      '<button class="button primary" data-start="'+section+'" data-id="'+id+'">'+(last?"重考此科":"开始"+meta.short)+'</button>';
+    return '<section class="panel section-card"><p class="label">'+meta.minutes+' 分钟</p><h2>'+meta.title+
+      '</h2><p class="muted">'+text+'</p><div class="actions">'+start+(last?link("上次成绩","result",last.id,"text-link"):"")+'</div></section>';
+  }).join("");
+  return link("← 试卷大厅","hall","","back-link")+heading(paper.title,"行测、申论分别计时和交卷。",paper.subtitle)+
+    '<div class="paper-meta"><span class="state">V'+html(paper.version)+'</span><span>'+html(paper.released)+
+    '</span><span>'+(downloaded?"已下载，可离线开考":"首次开考自动下载")+'</span>'+
+    (downloaded?"":'<button class="button secondary" data-download="'+id+'">下载整卷</button>')+'</div>'+
+    '<div class="two-col">'+cards+'</div><section class="panel release"><h2>版本说明</h2><p>'+html(paper.notes)+'</p></section>';
+}
+
+function materialView(bank, id) {
+  const m=bank.materials[Math.floor((id-101)/5)];
+  if (!m) return "";
+  const columns=m.headers.map(x=>"<th scope='col'>"+html(x)+"</th>").join("");
+  const table=m.rows.map(row=>"<tr><th scope='row'>"+html(row[0])+"</th>"+
+    row.slice(1).map(x=>"<td>"+html(x)+"</td>").join("")+"</tr>").join("");
+  const chart=m.chart?'<div class="chart"><h3>'+html(m.chart.title)+'</h3>'+m.chart.rows.map(([name,value])=>
+    '<div class="chart-row"><span>'+html(name)+'</span><progress max="20" value="'+Math.min(20,Math.max(0,+value))+
+    '"></progress><strong>'+html(value)+'</strong></div>').join("")+'</div>':"";
+  return '<aside class="panel material"><h2>'+html(m.title)+'</h2><p>'+html(m.description)+
+    '</p><div class="table-wrap" tabindex="0" aria-label="资料统计表"><table><thead><tr>'+columns+
+    '</tr></thead><tbody>'+table+'</tbody></table></div>'+chart+'</aside>';
+}
+
+function essayMaterial(bank) {
+  const entry=bank.essay.materials.find(m=>m.id===materialNumber)||bank.essay.materials[0];
+  return '<aside class="panel material essay-material"><h2>给定资料</h2><div class="material-tabs">'+
+    bank.essay.materials.map(m=>'<button class="number '+(m.id===entry.id?"current":"")+'" data-material="'+m.id+
+      '" aria-pressed="'+(m.id===entry.id)+'" aria-label="资料 '+m.id+'">'+m.id+'</button>').join("")+
+    '</div><div class="reading"><h3>资料 '+entry.id+'</h3>'+entry.text.split("\n").map(t=>"<p>"+html(t)+"</p>").join("")+'</div></aside>';
+}
+
+function answerCard(a, bank, review) {
+  const entries=itemList(bank,a.section);
+  return '<details class="panel answer-card" '+(a.section==="essay"?"open":"")+'><summary>答题卡 <span>'+
+    totalAnswered(a)+' / '+entries.length+'</span></summary><div class="answer-grid">'+entries.map(q=>{
+      const marked=a.marks[q.id];
+      const selected=a.answers[q.id]?.trim();
+      const wrong=review && a.section==="objective" && selected && selected!==q.answer;
+      const classes=[a.current===q.id?"current":"",selected?"answered":"",marked?"marked":"",wrong?"wrong":""].join(" ");
+      return '<button class="number '+classes+'" data-jump="'+q.id+'" aria-label="第'+q.id+'题'+
+        (wrong?"，答错":selected?"，已作答":"，未作答")+(marked?"，已标记":"")+'" '+
+        (a.current===q.id?'aria-current="true"':"")+'>'+q.id+'</button>';
+    }).join("")+'</div></details>';
+}
+
+function choices(a, bank, q, review) {
+  const unit=bank.modules.find(m=>q.id>=m.from&&q.id<=m.to);
+  return '<section class="panel question"><p class="label">'+html(unit.name)+' · 单项选择</p>'+
+    '<h2 tabindex="-1" id="question-title">第 '+q.id+' 题</h2><p class="stem">'+lines(q.stem)+'</p>'+
+    (q.image?'<img class="diagram" src="'+q.image+'" alt="第 '+q.id+' 题图形">':"")+
+    '<div class="option-list '+(q.optionImages?"graphic-options":"")+'">'+Object.entries(q.options).map(([l,option])=>{
+      const selected=a.answers[q.id]===l;
+      const truth=review&&l===q.answer;
+      const classes=(selected?"selected ":"")+(truth?"correct":review&&selected?"incorrect":"");
+      return '<button class="option '+classes+'" aria-pressed="'+selected+'" '+(review?"disabled":"")+
+        ' data-letter="'+l+'"><span class="letter">'+l+'</span><span>'+
+        (q.optionImages?'<img src="'+q.optionImages[l]+'" alt="选项 '+l+' 图形">':lines(option))+'</span>'+
+        (truth?'<span class="choice-tag">正确答案</span>':selected&&review?'<span class="choice-tag">你的选项</span>':"")+'</button>';
+    }).join("")+'</div>'+(review?'<section class="analysis"><h3>正确答案 '+q.answer+'</h3><dl>'+
+      Object.entries(q.analysis).map(([k,v])=>'<div><dt>'+html(k)+'</dt><dd>'+lines(v)+'</dd></div>').join("")+
+      '</dl></section>':"")+'</section>';
+}
+
+function essay(a, task, review) {
+  const answer=a.answers[task.id]||"";
+  const grade=a.grade?.items?.find(item=>item.id===task.id);
+  const evaluation=grade?'<section class="analysis"><h3>'+score(grade.score)+' / '+grade.max+' 分</h3><p>'+
+    html(grade.feedback)+'</p>'+grade.criteria.map(item=>'<div class="rubric"><strong>'+html(item.label)+' · '+
+      score(item.score)+' / '+item.max+'</strong><p>'+html(item.reason)+'</p>'+
+      (item.evidence?'<blockquote>'+html(item.evidence)+'</blockquote>':"")+'</div>').join("")+'</section>':"";
+  return '<section class="panel question"><p class="label">申论 · '+task.points+' 分</p><h2 id="question-title" tabindex="-1">第 '+
+    task.id+' 题</h2><p class="stem">'+html(task.prompt)+'</p><p class="muted">'+html(task.instructions)+'</p>'+
+    (review?'<h3>你的作答</h3><p class="draft">'+(answer?lines(answer):"未作答")+'</p>'+evaluation+
+      '<details class="reference"><summary>参考作答与评分要点</summary><p>'+lines(task.model)+'</p><h4>评分要点</h4><p>'+
+      html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>'+(a.inkDrafts?.[task.id]?inkPanel():""):
+      '<label for="essay-answer" class="editor-label">你的作答 <span id="word-count">'+charCount(answer)+' / '+task.max+
+      ' 字</span></label><textarea id="essay-answer" maxlength="5000" spellcheck="false" placeholder="在此输入作答…">'+
+      html(answer)+'</textarea><p class="muted tiny">可用 iPad 随手写，或粘贴 Wellnote 中已转换的文字。草稿自动保存。</p>'+
+      '<div class="import-line"><button class="button secondary" data-import-answer>追加文本文件</button>'+
+      '<input id="answer-file" type="file" accept=".txt,text/plain" hidden></div>'+inkPanel())+'</section>';
+}
+
+function inkPanel() {
+  return '<details class="ink-pad"><summary>手写笔迹答题纸</summary></details>';
+}
+
+function exam(a, bank) {
+  const list=itemList(bank,a.section);
+  const question=list[a.current-1]||list[0];
+  const review=a.submittedAt!==null;
+  const isEssay=a.section==="essay";
+  const material=isEssay?essayMaterial(bank):question.id>=101?materialView(bank,question.id):"";
+  const step=(position,caption,primary,isDisabled)=>'<button class="button '+(primary?"primary":"secondary")+
+    '" data-jump="'+position+'" '+(isDisabled?"disabled":"")+'>'+caption+'</button>';
+  return '<div class="exam-head"><div>'+(review?link("← 成绩","result",a.id,"back-link"):
+    link("← 试卷","paper",a.paper.id,"back-link"))+'<h1>'+(review?"原卷复盘":sections[a.section].title)+
+    '</h1><p class="muted">'+html(a.paper.title)+' · V'+html(a.paper.version)+'</p></div><div class="exam-actions">'+
+    (review?"":'<span class="timer" id="timer" role="timer">--:--:--</span><button class="button primary" data-submit>交卷</button>')+
+    '</div></div>'+answerCard(a,bank,review)+'<div class="exam-columns '+(material?"with-material":"")+'">'+material+
+    '<div class="exam-work">'+(isEssay?essay(a,question,review):choices(a,bank,question,review))+
+    '<div class="question-controls">'+step(a.current-1,"← 上一题",false,a.current<=1)+
+    (review?"":'<button class="button secondary mark" aria-pressed="'+!!a.marks[a.current]+'" data-mark>'+
+      (a.marks[a.current]?"✓ 已标记":"标记复查")+'</button>')+
+    step(a.current+1,"下一题 →",true,a.current>=list.length)+'</div></div></div>';
+}
+
+function results(a, bank) {
+  const isEssay=a.section==="essay";
+  let detail;
+  if (!a.grade) {
+    detail='<section class="panel pending"><h2>'+(runningGrades.has(a.id)?"正在评分…":"待评分")+'</h2><p>'+
+      html(a.error || "申论作答已保存在本机，联网后可评分。")+'</p>'+
+      (runningGrades.has(a.id)?"":'<button class="button primary" data-grade="'+a.id+'">'+
+      (a.consent?"重新发起评分":"同意发送作答并评分")+'</button>')+'</section>';
+  } else {
+    const values=isEssay?a.grade.items.map(g=>["第 "+g.id+" 题",g.max,g.score]):
+      a.grade.modules.map(g=>[g.name,g.total,g.correct]);
+    detail='<section class="panel module-result"><h2>'+(isEssay?"分题得分":"模块表现")+'</h2>'+
+      values.map(([label,max,points])=>'<div><span>'+html(label)+'</span><progress max="'+max+'" value="'+points+
+      '"></progress><strong>'+score(points)+' / '+max+'</strong></div>').join("")+'</section>';
+  }
+  return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
+    a.paper.title+" · V"+a.paper.version,"已交卷 · "+date(a.submittedAt))+
+    '<section class="result-banner"><div><p class="label">'+(isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
+    (a.grade?score(a.grade.score)+' <small>/ 100</small>':"待评分")+'</div><p>'+
+    (isEssay?"按试卷给定评分细则评阅":"答对 "+a.grade.correct+" 题 · 已答 "+a.grade.answered+" / "+bank.questions.length+" 题")+
+    '</p></div>'+link("查看原卷与解析 →","exam",a.id,"button white")+'</section>'+detail;
+}
+
+function historyView() {
+  const rows=attempts.slice().sort((a,b)=>b.startedAt-a.startedAt).map(a=>'<article class="history-row"><div><p class="label">'+
+    sections[a.section].short+' · V'+html(a.paper.version)+'</p><h3>'+html(a.paper.title)+'</h3><p class="muted">'+
+    date(a.submittedAt||a.startedAt)+'</p></div><span class="state">'+(a.submittedAt===null?"进行中":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
+    '</span>'+link(a.submittedAt===null?"继续考试":"查看成绩",a.submittedAt===null?"exam":"result",a.id,"button secondary")+
+    '</article>').join("");
+  return heading("考试记录","在此查看进度、成绩与原卷解析。")+'<div class="paper-list">'+
+    (rows||'<div class="empty">还没有考试记录。<a href="#hall">前往试卷大厅</a></div>')+
+    '</div><div class="backup"><button class="button secondary" data-export>导出备份</button>'+
+    '<button class="button secondary" data-import>恢复备份</button>'+
+    '<input type="file" hidden id="backup-file" accept=".json,application/json"></div>';
+}
+
+async function render(focus=false, keepCards=false) {
+  const token=++revision;
+  const {screen,id}=route();
+  const cardOpen=keepCards && !!app.querySelector(".answer-card[open]");
+  for (const item of document.querySelectorAll("[data-nav]")) {
+    if (item.dataset.nav===(["result","history"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
+    else item.removeAttribute("aria-current");
+  }
+  let view;
+  try {
+    if (screen==="exam" || screen==="result") {
+      const attempt=findAttempt(id);
+      if (!attempt) throw new Error("找不到这条考试记录");
+      const bank=await getPack(attempt.paper,true);
+      if (attempt.submittedAt===null && Date.now()>=attempt.deadline) {
+        await finish(attempt,bank);
+        return;
+      }
+      view=screen==="exam"||attempt.submittedAt===null?exam(attempt,bank):results(attempt,bank);
+    } else if (screen==="paper") view=await paperView(id);
+    else if (screen==="history") view=historyView();
+    else view=hall();
+  } catch (error) {
+    view='<div class="empty">'+html(error.message)+'。 <a href="#hall">返回试卷大厅</a></div>';
+  }
+  if (token!==revision) return;
+  app.innerHTML=view;
+  const ink=app.querySelector(".ink-pad");
+  if (ink) ink.addEventListener("toggle",()=>{
+    if (!ink.open || ink.dataset.mounted) return;
+    ink.dataset.mounted="yes";
+    const target=currentAttempt();
+    const number=target.current;
+    window.XiangInk.mount(ink,target.id+"/"+number,{
+      readOnly:target.submittedAt!==null,canWrite:()=>target.submittedAt===null&&Date.now()<target.deadline,
+      notice:flash,saved:hasInk=>{ (target.inkDrafts??={})[number]=hasInk; save(); }
+    });
+  });
+  const card=app.querySelector(".answer-card");
+  if (cardOpen && card) card.open=true;
+  if (focus) {
+    window.scrollTo(0,0);
+    const title=app.querySelector("h1");
+    title?.setAttribute("tabindex","-1");
+    title?.focus({preventScroll:true});
+  }
+  timer();
+  showUpdate();
+}
+
+function confirm(title, message, caption) {
+  document.querySelector("#confirm-title").textContent=title;
+  document.querySelector("#confirm-text").textContent=message;
+  document.querySelector("#confirm-action").textContent=caption;
+  return new Promise(resolve=>{
+    dialog.returnValue="cancel";
+    dialog.addEventListener("close",()=>resolve(dialog.returnValue==="proceed"),{once:true});
+    dialog.showModal();
+  });
+}
+
+function timer() {
+  const a=currentAttempt();
+  const el=app.querySelector("#timer");
+  if (!el || !a) return;
+  const rem=Math.ceil(Math.max(0,a.deadline-Date.now())/1000);
+  el.textContent=[Math.floor(rem/3600),Math.floor(rem/60)%60,rem%60].map(i=>String(i).padStart(2,"0")).join(":");
+  el.classList.toggle("low",rem<300);
+}
+function showUpdate() {
+  const prompt=waitingWorker && !attempts.some(a=>a.submittedAt===null && a.deadline>Date.now());
+  updates.hidden=!prompt;
+  updates.innerHTML=prompt?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
+}
+async function finish(a, bank, foreground=true) {
+  if (a.submittedAt!==null) return;
+  submit(a,bank);
+  save();
+  if (foreground) {
+    if (dialog.open) dialog.close("cancel");
+    go("result",a.id);
+    if (route().screen==="result") render();
+  }
+  offerGrade(a);
+}
+async function expiredAttempts() {
+  for (const a of attempts.filter(a=>a.submittedAt===null && a.deadline<=Date.now())) {
+    try {
+      const bank=await getPack(a.paper);
+      if (bank) await finish(a,bank,currentAttempt()?.id===a.id);
+    } catch {}
+  }
+}
+async function offerGrade(a, manual=false) {
+  if (a.section!=="essay" || a.submittedAt===null || !a.consent || a.grade || runningGrades.has(a.id) ||
+      (!manual && tried.has(a.id))) return;
+  if (!navigator.onLine) {
+    a.error="当前离线。联网后将尝试评分。";
+    save();
+    return;
+  }
+  tried.add(a.id);
+  runningGrades.add(a.id);
+  const refresh=()=>{if(route().screen==="result" && route().id===a.id) render();};
+  refresh();
+  try {
+    const response=await fetch("./graders.json",{cache:"no-store"});
+    const config=response.ok?await response.json():{};
+    if (!config.endpoint) throw new Error("申论评阅服务尚未接通。答卷已保存在本机。");
+    const endpoint=new URL(config.endpoint,location.href);
+    if (endpoint.protocol!=="https:" && !["127.0.0.1","localhost"].includes(endpoint.hostname)) throw new Error("评阅服务地址无效。");
+    const bank=await getPack(a.paper);
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),90000);
+    let graded;
+    try {
+      graded=await fetch(endpoint,{method:"POST",credentials:"omit",cache:"no-store",signal:controller.signal,
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({paperId:a.paper.id,version:a.paper.version,answers:a.answers})});
+    } finally { clearTimeout(timeout); }
+    if (!graded.ok) throw new Error(graded.status===429?"评阅请求较多，请稍后重试。":"评阅服务暂不可用，稍后可重试。");
+    a.grade=normalizeGrade(await graded.json(),bank.essay.tasks);
+    delete a.error;
+  } catch (error) {
+    a.error=error instanceof TypeError || error.name==="AbortError"?"暂时连不上评阅服务，答卷已保留。":error.message;
+  } finally {
+    save();
+    runningGrades.delete(a.id);
+    refresh();
+  }
+}
+
+function downloadBackup() {
+  const data=new Blob([JSON.stringify({schema:1,attempts})],{type:"application/json"});
+  const blob=URL.createObjectURL(data);
+  const download=document.createElement("a");
+  download.href=blob;
+  download.download="湘考试卷-考试记录.json";
+  document.body.append(download);
+  download.click();
+  download.remove();
+  setTimeout(()=>URL.revokeObjectURL(blob),30000);
+}
+
+function validBackup(a) {
+  return a && idValid(a.id) && validPaper(a.paper) && Object.hasOwn(sections,a.section) &&
+    Number.isFinite(a.startedAt) && Number.isFinite(a.deadline) && a.deadline>a.startedAt &&
+    (a.submittedAt===null || Number.isFinite(a.submittedAt) && a.submittedAt<=a.deadline) &&
+    Number.isInteger(a.current) && a.current>0 && typeof a.answers==="object" && a.answers &&
+    Object.entries(a.answers).every(([id,value])=>/^[1-9]\d{0,2}$/.test(id) && typeof value==="string" &&
+      (a.section==="essay"?+id<=4&&value.length<=5000:/^[A-D]$/.test(value)));
+}
+
+async function restore(input) {
+  try {
+    const file=input.files[0];
+    if (!file) return;
+    if (file.size>5000000) throw new Error("备份文件过大");
+    const data=JSON.parse(await file.text());
+    if (data.schema!==1 || !Array.isArray(data.attempts) || !data.attempts.every(validBackup)) throw new Error("备份文件格式有误");
+    let added=0;
+    for (const a of data.attempts) {
+      if (findAttempt(a.id)) continue;
+      const bank=await getPack(a.paper,true);
+      a.marks=Object.fromEntries(Object.entries(a.marks||{}).filter(([id,on])=>/^[1-9]\d{0,2}$/.test(id)&&on===true));
+      a.current=Math.min(a.current,itemList(bank,a.section).length);
+      a.consent=false;
+      if (a.submittedAt!==null && a.section==="objective") a.grade=window.XiangExam.gradeObjective(bank,a.answers);
+      if (a.submittedAt!==null && a.section==="essay") {
+        if (Object.values(a.answers).every(x=>!x.trim())) {
+          const closed=a.submittedAt;
+          a.submittedAt=null;
+          submit(a,bank,closed);
+        } else {
+          try { a.grade=normalizeGrade(a.grade,bank.essay.tasks); } catch { a.grade=null; }
+        }
+      }
+      attempts.push(a);
+      added++;
+    }
+    if (save()) flash("已恢复 "+added+" 条记录。");
+    await expiredAttempts();
+    render();
+  } catch (error) { flash(error.message); }
+  finally { input.value=""; }
+}
+
+document.addEventListener("click",async event=>{
+  const button=event.target.closest("button");
+  if (!button || button.disabled) return;
+  const {start,id,download,jump,material,letter,grade}=button.dataset;
+  if (button.id==="refresh") {
+    await updateCatalog(true);
+    navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
+    if (["hall","paper"].includes(route().screen)) render();
+    return;
+  }
+  if (button.hasAttribute("data-update") && waitingWorker) {
+    reopenAfterUpdate=true;
+    waitingWorker.postMessage("ACTIVATE_WHEN_IDLE");
+    return;
+  }
+  if (button.hasAttribute("data-export")) return downloadBackup();
+  if (button.hasAttribute("data-import")) return app.querySelector("#backup-file").click();
+  if (button.hasAttribute("data-import-answer")) return app.querySelector("#answer-file").click();
+  if (grade) {
+    const a=findAttempt(grade);
+    if (!a) return;
+    if (!a.consent) {
+      if (!await confirm("申论自动评分","将本卷申论作答发送给独立 AI 服务进行估分。","同意并评分")) return;
+      a.consent=true;
+      save();
+    }
+    return offerGrade(a,true);
+  }
+  if (start || download) {
+    if (busy) return;
+    const paper=catalog.find(p=>p.id===(id||download));
+    if (!paper) return;
+    busy=true;
+    button.disabled=true;
+    try {
+      await getPack(paper,true);
+      if (download) { flash("整套试卷已下载。"); return render(); }
+      await expiredAttempts();
+      const existing=otherAttempts(attempts,paper.id,start).find(a=>a.submittedAt===null);
+      if (existing) return go("exam",existing.id);
+      const isEssay=start==="essay";
+      const message="时长 "+sections[start].minutes+" 分钟，切到后台也会继续计时。"+
+        (isEssay?" 点击开始计时即同意在交卷后（含到时自动交卷）将本场申论作答发送给独立 AI 服务评阅。":"");
+      if (!await confirm("开始"+sections[start].short,message,"开始计时")) return;
+      const a=makeAttempt(paper,start);
+      a.consent=isEssay;
+      attempts.unshift(a);
+      if (!save()) { attempts.shift(); return; }
+      materialNumber=1;
+      go("exam",a.id);
+    } catch(error) { flash(error.message); }
+    finally { busy=false; button.disabled=false; }
+    return;
+  }
+  const a=currentAttempt();
+  if (!a) return;
+  const bank=packs.get(keyOf(a.paper));
+  if (!bank) return;
+  if (material) {
+    materialNumber=+material;
+    app.querySelector(".essay-material").outerHTML=essayMaterial(bank);
+    app.querySelector('[data-material="'+materialNumber+'"]')?.focus();
+    return;
+  }
+  if (jump && +jump>=1 && +jump<=itemList(bank,a.section).length) {
+    a.current=+jump;
+    save();
+    await render(false,true);
+    app.querySelector("#question-title")?.focus();
+    return;
+  }
+  if (a.submittedAt!==null) return;
+  if (Date.now()>=a.deadline) return finish(a,bank);
+  if (letter && /^[A-D]$/.test(letter)) {
+    if (a.answers[a.current]===letter) delete a.answers[a.current]; else a.answers[a.current]=letter;
+    save();
+    await render(false,true);
+    app.querySelector('[data-letter="'+letter+'"]')?.focus({preventScroll:true});
+  } else if (button.hasAttribute("data-mark")) {
+    a.marks[a.current]=!a.marks[a.current];
+    save();
+    await render(false,true);
+    app.querySelector("[data-mark]")?.focus({preventScroll:true});
+  } else if (button.hasAttribute("data-submit")) {
+    const missing=itemList(bank,a.section).length-totalAnswered(a);
+    const isEssay=a.section==="essay";
+    const onlyInk = isEssay && Object.keys(a.inkDrafts||{}).some(id=>a.inkDrafts[id] && !a.answers[id]?.trim());
+    const warning=onlyInk?" 有题只写了手写稿，AI 将按作答框中的文字评分。可返回补录。":"";
+    const message=(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+warning+
+      (isEssay?" 联网时，将作答发送给独立 AI 服务评阅。结果保存在本机。":" 交卷后立即判分。");
+    if (!await confirm("确认交卷",message,isEssay?"交卷并评分":"确认交卷")) return;
+    a.consent=isEssay;
+    await finish(a,bank);
+  }
+});
+
+app.addEventListener("input",event=>{
+  if (event.target.id!=="essay-answer") return;
+  const a=currentAttempt();
+  if (!a || a.submittedAt!==null || Date.now()>=a.deadline) return;
+  const task=packs.get(keyOf(a.paper)).essay.tasks[a.current-1];
+  a.answers[task.id]=event.target.value;
+  const count=charCount(event.target.value);
+  const counter=app.querySelector("#word-count");
+  counter.textContent=count+" / "+task.max+" 字";
+  counter.classList.toggle("over-limit",count>task.max);
+  app.querySelector(".answer-card summary span").textContent=totalAnswered(a)+" / 4";
+  const jump=app.querySelector('[data-jump="'+task.id+'"]');
+  jump.classList.toggle("answered",!!count);
+  jump.setAttribute("aria-label","第"+task.id+"题，"+(count?"已作答":"未作答")+(a.marks[task.id]?"，已标记":""));
+  save();
+});
+app.addEventListener("change",async event=>{
+  const file=event.target;
+  if (file.id==="backup-file") return restore(file);
+  if (file.id!=="answer-file" || !file.files[0]) return;
+  const active=currentAttempt();
+  const number=active?.current;
+  try {
+    if (file.files[0].size>24000) throw new Error("文本文件超过单题容量。");
+    const bytes=await file.files[0].arrayBuffer();
+    const text=new TextDecoder("utf-8",{fatal:true}).decode(bytes).trim();
+    if (active!==currentAttempt() || active?.current!==number || active.submittedAt!==null || Date.now()>=active.deadline) return;
+    if (!text) throw new Error("文本文件没有内容。");
+    const editor=app.querySelector("#essay-answer");
+    const joined=editor.value+(editor.value?"\n":"")+text;
+    if (joined.length>5000) throw new Error("追加后超过单题容量。");
+    editor.value=joined;
+    editor.dispatchEvent(new Event("input",{bubbles:true}));
+    flash("文本已追加，请校对识别结果。");
+  } catch (error) {flash(error instanceof TypeError?"请选择 UTF-8 文本文件。":error.message);}
+  finally {file.value="";}
+});
+document.querySelector(".skip-link").addEventListener("click",event=>{event.preventDefault();app.focus();});
+window.addEventListener("hashchange",()=>render(true));
+window.addEventListener("online",()=>{
+  tried.clear();
+  attempts.forEach(a=>offerGrade(a));
+  updateCatalog().then(()=>{if(route().screen==="hall") render();});
+});
+window.addEventListener("storage",event=>{
+  if (event.key===attemptsKey && !runningGrades.size) {
+    attempts=read(attemptsKey,[]);
+    render(false,true);
+  }
+});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){timer();expiredAttempts();}});
+
+async function init() {
+  if (catalog.length) render(); else await updateCatalog();
+  await expiredAttempts();
+  await render();
+  updateCatalog().then(()=>{if(route().screen==="hall") render();});
+  attempts.forEach(a=>offerGrade(a));
+  setInterval(()=>{timer();expiredAttempts();},1000);
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    const reg=await navigator.serviceWorker.register("./sw.js");
+    const sync=()=>{waitingWorker=reg.waiting;showUpdate();};
+    sync();
+    reg.addEventListener("updatefound",()=>reg.installing?.addEventListener("statechange",sync));
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{if(reopenAfterUpdate) location.reload();});
+  } catch {}
+}
+init();
+})();

@@ -1,0 +1,32 @@
+const CACHE = "xiang-exam-shell-v2";
+const ENTRY = new URL("./index.html", self.location.href).href;
+const SHELL = [
+  ENTRY, "./styles.css", "./core.js", "./pen.js", "./app.js", "./manifest.webmanifest",
+  "./icon-180.png", "./icon-192.png", "./icon-512.png"
+];
+
+self.addEventListener("install", event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" })))));
+});
+
+self.addEventListener("message", event => {
+  if (event.data === "ACTIVATE_WHEN_IDLE") self.skipWaiting();
+});
+
+self.addEventListener("activate", event => {
+  event.waitUntil(caches.keys().then(names => Promise.all(names
+    .filter(name => name.startsWith("xiang-exam-shell-") && name !== CACHE)
+    .map(name => caches.delete(name)))).then(() => self.clients.claim()));
+});
+
+self.addEventListener("fetch", event => {
+  const request = event.request;
+  if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
+  if (request.mode === "navigate") {
+    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(ENTRY)) || fetch(request)));
+    return;
+  }
+  if (!SHELL.some(url => new URL(url, self.location.href).href === request.url)) return;
+  event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(request)) || fetch(request)));
+});
+

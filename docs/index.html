@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f7f5f0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>湘考试卷 · 湖南省考模拟</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<link rel="stylesheet" href="./styles.css">
+<script src="./core.js" defer></script>
+<script src="./pen.js" defer></script>
+<script src="./app.js" defer></script>
+</head>
+<body>
+<a href="#workspace" class="skip-link">跳到内容</a>
+<header class="topbar">
+  <div class="top-inner">
+    <a class="brand" href="#hall"><span class="brand-icon" aria-hidden="true">湘</span><span>湘考试卷<small>湖南省考模拟</small></span></a>
+    <nav aria-label="主导航">
+      <a href="#hall" data-nav="hall">试卷大厅</a>
+      <a href="#history" data-nav="history">考试记录</a>
+    </nav>
+    <button id="refresh" class="quiet" type="button" aria-label="检查试卷更新" title="检查试卷更新">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6m2-11v5h-5"/></svg>
+      <span>检查更新</span>
+    </button>
+  </div>
+</header>
+<div id="updates" class="updates" hidden></div>
+<main id="workspace" tabindex="-1"><p class="loading">正在打开试卷大厅…</p></main>
+<div id="notice" class="toast" role="status" aria-live="polite"></div>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2>
+  <p id="confirm-text"></p>
+  <form method="dialog" class="actions">
+    <button value="cancel" class="button secondary" autofocus>返回</button>
+    <button value="proceed" class="button primary" id="confirm-action">确认</button>
+  </form>
+</dialog>
+<noscript>请启用 JavaScript 以加载试卷。</noscript>
+</body>
+</html>
