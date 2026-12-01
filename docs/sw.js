@@ -1,11 +1,10 @@
-const CACHE = "xiang-exam-shell-v13";
+const CACHE = "xiang-exam-shell-v14";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;
 const SHELL = [
   ENTRY, "./styles.css", "./core.js", "./pen.js", "./photos.js", "./paper.js", "./app.js", "./manifest.webmanifest",
-  "./icon-180.png", "./icon-192.png", "./icon-512.png",
-  "./papers/hn-2027-original-001.v1.2.0.essay-answer-sheet.pdf"
+  "./icon-180.png", "./icon-192.png", "./icon-512.png"
 ];
 
 self.addEventListener("install", event => {

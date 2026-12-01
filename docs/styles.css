@@ -269,8 +269,6 @@ dialog::backdrop { background:#102b20a6 }
 .essay-sheet .ink-pad h3 {font-family:var(--ui)}
 .photo-answer {margin-top:23px;padding:17px 0 0;border-top:1px solid #a3a9a2;font:15px/1.5 var(--ui);}
 .photo-answer h3 {color:var(--ink);font-size:18px}
-.photo-answer-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
-.photo-answer-heading .button {min-height:40px;font-size:14px;padding-inline:10px}
 .photo-hint,.photo-status {color:var(--soft);margin:7px 0}
 .photo-actions {display:flex;flex-wrap:wrap;gap:8px;margin:11px 0}
 .photo-pages {padding:0;margin:9px 0 0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(121px,1fr));gap:9px}

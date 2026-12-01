@@ -3,11 +3,26 @@
 
 const pending=new Map();
 const jpegLimit=175000;
-const photoLimit=24*1024*1024;
+const jpegPrefix="data:image/jpeg;base64,";
+const jpegBytes=Math.floor((jpegLimit-jpegPrefix.length)/4)*3;
+const photoLimit=64*1024*1024;
 const validPhoto=value=>typeof value==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 
+function compressedJpeg(canvas,quality) {
+  return new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));
+}
+function jpegData(blob) {
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);
+    reader.onerror=()=>reject(new Error("照片处理失败，请重试。"));
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function encodePhoto(file) {
-  if (!file.size || file.size>photoLimit) throw new Error("请选择 24 MB 以内的照片。");
+  if (!file.size) throw new Error("照片文件为空，请重拍或重新选择。");
+  if (file.size>photoLimit) throw new Error("单张照片超过 64 MB，请选择相机拍摄的照片。");
   if (file.type && !/^image\/(?:jpeg|png|webp|heic|heif|avif|bmp|tiff)$/i.test(file.type)) {
     throw new Error("请选择相机照片或 JPG、PNG 等图片。");
   }
@@ -20,19 +35,34 @@ async function encodePhoto(file) {
     const ctx=canvas.getContext("2d",{alpha:false});
     const longest=Math.max(image.naturalWidth,image.naturalHeight);
     if (!longest) throw new Error("照片没有有效内容。");
-    for (const maxSide of [1800,1500,1200,1000]) {
-      const scale=Math.min(1,maxSide/longest);
+    let previous=0;
+    for (const maxSide of [1800,1450,1150,920,740,590,470,375,300]) {
+      const size=Math.min(maxSide,longest);
+      if (size===previous) continue;
+      previous=size;
+      const scale=size/longest;
       canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
       canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
       ctx.fillStyle="white";
       ctx.fillRect(0,0,canvas.width,canvas.height);
       ctx.drawImage(image,0,0,canvas.width,canvas.height);
-      for (const quality of [.88,.78,.67,.58]) {
-        const jpeg=canvas.toDataURL("image/jpeg",quality);
-        if (validPhoto(jpeg)&&jpeg.length<=jpegLimit) return jpeg;
+      if (maxSide===1800) {
+        const color=await compressedJpeg(canvas,.88);
+        if (color?.type==="image/jpeg"&&color.size<=jpegBytes) return jpegData(color);
+      }
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+      const data=pixels.data;
+      for (let i=0;i<data.length;i+=4) {
+        const gray=(data[i]*54+data[i+1]*183+data[i+2]*19)>>8;
+        data[i]=data[i+1]=data[i+2]=gray;
+      }
+      ctx.putImageData(pixels,0,0);
+      for (const quality of [.83,.68,.51]) {
+        const jpeg=await compressedJpeg(canvas,quality);
+        if (jpeg?.type==="image/jpeg"&&jpeg.size<=jpegBytes) return jpegData(jpeg);
       }
     }
-    throw new Error("这张照片内容过多，请只拍清楚的答题纸。");
+    throw new Error("这张照片无法转换为上传格式，请重拍或选择 JPG、PNG。");
   } finally {
     URL.revokeObjectURL(src);
   }
