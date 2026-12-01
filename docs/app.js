@@ -59,6 +59,7 @@ const keyOf = p => p.id+"@"+p.version;
 const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
 const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
   typeof p.title==="string" && typeof p.subtitle==="string" && Number.isInteger(p.objectiveCount) && Number.isInteger(p.essayCount) && /^[a-f0-9]{64}$/.test(p.sha256) &&
+  (p.interviewCount===undefined || Number.isInteger(p.interviewCount)&&p.interviewCount>=0) &&
   (p.layoutFor===undefined || Array.isArray(p.layoutFor)&&p.layoutFor.every(version=>typeof version==="string"&&/^\d+\.\d+\.\d+$/.test(version))) &&
   (p.print===undefined || p.print && ["exam","solutions"].every(kind=>
     p.print[kind]==="papers/"+p.id+".v"+p.version+"."+kind+".pdf")) &&
@@ -69,7 +70,11 @@ function readSelectedPapers() {
 }
 let selectedPapers=readSelectedPapers();
 const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
+const validInterview = questions => questions===undefined || Array.isArray(questions) &&
+  questions.every((q,i)=>q?.id===i+1 && [q.type,q.prompt,q.analysis,q.tips,q.source?.label,q.source?.locator]
+    .every(value=>typeof value==="string"&&value.trim()) && /^https:\/\//.test(q.source?.url));
 const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
+  validInterview(b.interview) &&
   Array.isArray(b.modules) && Array.isArray(b.materials) && Array.isArray(b.essay?.materials) &&
   b.essay?.tasks?.length &&
   (!b.book || ["objective","essay"].every(section=>Array.isArray(b.book[section]) &&
@@ -110,6 +115,7 @@ async function installEntries(entries) {
     const hasSource=q=>typeof q.source?.label==="string"&&typeof q.source?.locator==="string"&&/^https:\/\//.test(q.source?.url);
     const ids=bank?.choiceBlanks?.flatMap(page=>page.map(row=>row[0]));
     if (!validBank(bank)||p.objectiveCount!==120||p.essayCount!==4||bank.questions.length!==120||
+        (bank.interview?.length??0)!==(p.interviewCount??0)||
         bank.paperFormat!=="text-pages-v1"||!bank.questions.every(q=>hasSource(q)&&Object.keys(q.options).length===4)||
         !Array.isArray(ids)||ids.length!==120||ids.some((n,i)=>n!==i+1)||
         !bank.modules.every(m=>typeof m.name==="string"&&Number.isInteger(m.from)&&Number.isInteger(m.to))||
@@ -209,7 +215,7 @@ async function getPack(paper, download = false) {
     const hash = await sha256(raw);
     if (hash!==paper.sha256) throw new Error("试卷校验未通过");
     const bank = JSON.parse(new TextDecoder().decode(raw));
-    if (!validBank(bank)) throw new Error("试卷内容格式有误");
+    if (!validBank(bank)||(bank.interview?.length??0)!==(paper.interviewCount??0)) throw new Error("试卷内容格式有误");
     if (!cached) await store.put(paper.path,response);
     packs.set(key,bank);
     return bank;
@@ -256,7 +262,7 @@ const url = (screen,id="") => "#"+screen+(id?"/"+encodeURIComponent(id):"");
 const go = (screen,id) => { location.hash=url(screen,id); };
 function route() {
   const [screen,id] = location.hash.slice(1).split("/");
-  return { screen:["hall","paper","exam","result","history"].includes(screen)?screen:"hall",id };
+  return { screen:["hall","paper","exam","result","history","interview"].includes(screen)?screen:"hall",id };
 }
 const findAttempt = id => attempts.find(item=>item.id===id);
 const findPaper = id => catalog.find(p=>p.id===id)||selectedPapers.find(p=>p.id===id)||
@@ -289,7 +295,8 @@ function hall() {
     const opening=openingPapers.get(p.id);
     return '<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
       '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
-      '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
+      '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题'+
+      (p.interviewCount?' · 面试 '+p.interviewCount+' 题':'')+' · V'+html(p.version)+'</p>'+
       '<div class="paper-usage"><span class="state unused">未使用</span></div></div>'+
       '<button class="button primary" data-select-paper="'+p.id+'"'+(opening?' disabled data-opening-label="'+p.id+'"':'')+'>'+
       (opening?html(opening.label):"使用此卷")+'</button></article>';
@@ -324,6 +331,14 @@ function historyFiles(paper) {
     (paper.print?'<a class="button secondary" data-print href="./'+html(paper.print.exam)+'" download="'+html(paper.title)+'-试题册.pdf">下载试题册 PDF</a>'+
       '<a class="button secondary" data-print href="./'+html(paper.print.solutions)+'" download="'+html(paper.title)+'-答案解析.pdf">下载答案解析 PDF</a>':"")+
     '</div></details>';
+}
+
+function interviewView(paper,questions) {
+  const body=questions.map(q=>'<section class="essay-question"><h2>第 '+q.id+' 题</h2><p class="stem">'+lines(q.prompt)+'</p>'+
+    '<details class="reference"><summary>参考解析</summary><h3>'+html(q.type)+'</h3><p>'+lines(q.analysis)+'</p>'+
+    '<h3>作答提示</h3><p>'+lines(q.tips)+'</p>'+window.XiangPaper.sourceLine(q)+'</details></section>').join("");
+  return link("← 考试记录","history","","text-link")+heading("面试",paper.title)+
+    '<article class="paper-sheet readable-sheet" aria-label="面试题本">'+body+'</article>';
 }
 
 function materialView(bank, id, paper=false) {
@@ -524,7 +539,9 @@ function historyView() {
     }).join("");
     return '<article class="history-paper" aria-labelledby="'+titleId+'">'+
       '<header class="history-paper-title"><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2></header>'+
-      '<div class="history-subjects">'+subjects+'</div>'+
+      '<div class="history-subjects">'+subjects+(activePaper.interviewCount&&!retired?
+        '<section class="history-subject" data-section="interview"><h3>面试</h3><div class="history-actions">'+
+        link("打开面试题本","interview",id,"button secondary")+'</div></section>':'')+'</div>'+
       '<footer class="history-footer">'+(retired?'':historyFiles(activePaper))+
       '<button class="button delete-record" data-delete-paper-history="'+html(id)+'">删除使用记录</button></footer></article>';
   }).join("");
@@ -542,7 +559,7 @@ async function render(focus=false) {
   const {screen,id}=route();
   if (screen==="paper") return selectPaper(id,true);
   for (const item of document.querySelectorAll("[data-nav]")) {
-    if (item.dataset.nav===(["result","history"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
+    if (item.dataset.nav===(["result","history","interview"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
     else item.removeAttribute("aria-current");
   }
   let view, presentedBank;
@@ -557,10 +574,16 @@ async function render(focus=false) {
       }
       presentedBank=screen==="exam"?await examLayout(attempt,bank):bank;
       view=screen==="exam"||attempt.submittedAt===null?exam(attempt,presentedBank):results(attempt,bank);
+    } else if (screen==="interview") {
+      const paper=findPaper(id);
+      if (!paper?.interviewCount) throw new Error("这套试卷没有面试题");
+      app.innerHTML='<p class="empty" role="status">正在打开面试题本…</p>';
+      const bank=await getPack(paper,true);
+      view=interviewView(paper,bank.interview);
     } else if (screen==="history") view=historyView();
     else view=hall();
   } catch (error) {
-    view='<div class="empty">'+html(error.message)+'。 <a href="#hall">返回试卷大厅</a></div>';
+    view='<div class="empty">'+html(error.message)+'。 '+(screen==="interview"?'<a href="#history">返回考试记录</a>':'<a href="#hall">返回试卷大厅</a>')+'</div>';
   }
   if (token!==revision) return;
   app.innerHTML=view;
