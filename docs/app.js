@@ -20,6 +20,7 @@ const examLayouts = new WeakMap();
 const runningGrades = new Set();
 const tried = new Set();
 const activeRequests = new Map();
+const installing = new Map();
 let attempts = read(attemptsKey, []);
 let published = read(catalogKey, []);
 let catalog;
@@ -87,7 +88,7 @@ function privatePapers() {
 }
 function mergeCatalog() {
   const merged=new Map(published.map(p=>[p.id,p]));
-  for (const p of privatePapers()) merged.set(p.id,p);
+  for (const p of privatePapers()) if (!merged.has(p.id)) merged.set(p.id,p);
   catalog=[...merged.values()];
 }
 mergeCatalog();
@@ -97,16 +98,11 @@ async function sha256(bytes) {
   return Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
 }
 
-async function importPapers(file) {
-  if (!file) return;
-  if (file.size>180*1024*1024) throw new Error("题包过大，请分批导入。");
-  const bundle=JSON.parse(await file.text());
-  if (bundle.format!=="xiang-exam-private-v1"||!Array.isArray(bundle.papers)||!bundle.papers.length||
-      bundle.papers.length>20) throw new Error("请选择湘考试卷个人题包。");
+async function installEntries(entries) {
   const imported=[];
   const banks=await caches.open("xiang-exam-paper-versions");
   const prints=await caches.open("xiang-exam-print-v1");
-  for (const entry of bundle.papers) {
+  for (const entry of entries) {
     const p=entry.paper;
     if (!validPaper(p)||!p.id.startsWith("personal-")||!p.print||imported.some(x=>x.id===p.id)) throw new Error("题包目录有误。");
     const raw=new TextEncoder().encode(entry.content);
@@ -138,8 +134,27 @@ async function importPapers(file) {
   for (const p of imported) byId.set(p.id,p);
   localStorage.setItem(privateCatalogKey,JSON.stringify([...byId.values()]));
   mergeCatalog();
-  render();
-  flash("已导入 "+imported.length+" 套个人试卷，可离线开考。");
+}
+
+function encryptedEdition(paper) {
+  return published.find(p=>keyOf(p)===keyOf(paper)&&/^[a-f0-9]{64}$/.test(p.encryptedSha256));
+}
+
+async function installEncrypted(paper) {
+  const version=keyOf(paper);
+  if (installing.has(version)) return installing.get(version);
+  const task=(async()=>{
+    const response=await fetch(paper.path.replace(/\.json$/,".pack"),{cache:"no-cache"});
+    if (!response.ok) throw new Error("题包下载失败，请联网重试。");
+    const ciphertext=await response.arrayBuffer();
+    if (await sha256(ciphertext)!==paper.encryptedSha256) throw new Error("题包下载不完整，请检查更新后重试。");
+    const plaintext=await window.XiangKeyring.decrypt(ciphertext);
+    const entry=JSON.parse(new TextDecoder().decode(plaintext));
+    if (!entry.paper||keyOf(entry.paper)!==version||entry.paper.sha256!==paper.sha256) throw new Error("题包与发布的版本不一致。");
+    await installEntries([entry]);
+  })().finally(()=>installing.delete(version));
+  installing.set(version,task);
+  return task;
 }
 
 async function getPack(paper, download = false) {
@@ -151,7 +166,13 @@ async function getPack(paper, download = false) {
     const store = await caches.open("xiang-exam-paper-versions");
     let response = await store.match(paper.path);
     const cached = !!response;
-    if (!response && download) response = await fetch(paper.path,{cache:"no-cache"});
+    if (!response && download) {
+      const edition=encryptedEdition(paper);
+      if (edition) {
+        await installEncrypted(edition);
+        response=await store.match(paper.path);
+      } else response=await fetch(paper.path,{cache:"no-cache"});
+    }
     if (!response) return null;
     if (!response.ok) throw new Error("试卷下载失败");
     const raw = await response.clone().arrayBuffer();
@@ -222,7 +243,6 @@ const heading = (title,detail,kicker="") => '<div class="page-heading">'+(kicker
   "<h1>"+html(title)+"</h1>"+(detail?"<p>"+html(detail)+"</p>":"")+"</div>";
 
 function hall() {
-  const installed=new Set(privatePapers().map(p=>p.id));
   const resetTimes=read(usageKey,{});
   const submittedByPaper=new Map(Object.entries(read(deletedUsageKey,{})));
   for (const a of attempts) {
@@ -243,13 +263,10 @@ function hall() {
       '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
       '<div class="paper-usage"><span class="state'+stateClass+'">'+label+'</span>'+
       (used?'<button class="text-link mark-unused" data-unused="'+p.id+'">标为未使用</button>':'')+'</div></div>'+
-      (p.id.startsWith("personal-")&&!installed.has(p.id)?
-        '<button class="button secondary" data-import-personal>导入题包</button></article>':
-        '<button class="button primary" data-select-paper="'+p.id+'">使用此卷</button></article>');
+      '<button class="button primary" data-select-paper="'+p.id+'">使用此卷</button></article>';
   }).join("");
   return '<h1 class="visually-hidden">试卷大厅</h1><div class="paper-list">'+
-    (rows||'<div class="empty">暂无试卷。可检查更新或导入个人试卷。</div>')+'</div>'+
-    '<label class="button secondary import-paper-file">导入个人试卷<input type="file" id="private-file" accept=".xiangexam,.json,application/json" class="visually-hidden"></label>';
+    (rows||'<div class="empty">暂无试卷。可检查更新。</div>')+'</div>';
 }
 
 const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
@@ -450,7 +467,7 @@ function historyView() {
   };
   const cards=Array.from(byPaper,([id,{paper,latest}])=>{
     const activePaper=catalog.find(p=>p.id===id)||paper;
-    const retired=published.some(p=>p.personalFileOnly)&&!catalog.some(p=>p.id===id);
+    const retired=published.some(p=>p.personalFileOnly||p.encryptedSha256)&&!catalog.some(p=>p.id===id);
     const titleId="history-paper-"+html(id);
     const subjects=Object.entries(sections).map(([section,meta])=>{
       const subjectId=titleId+"-"+section;
@@ -815,6 +832,15 @@ async function pdfBlob(path,requireCache=false) {
   const store=await window.caches?.open("xiang-exam-print-v1").catch(()=>null);
   const saved=await store?.match(path);
   if (saved) return saved.blob();
+  const target=new URL(path,document.baseURI).href;
+  const edition=published.find(p=>p.encryptedSha256&&Object.values(p.print||{}).some(file=>new URL(file,document.baseURI).href===target));
+  if (edition) {
+    if (!store) throw new Error("当前设备无法保存离线 PDF。");
+    await installEncrypted(edition);
+    const installed=await store.match(path);
+    if (!installed) throw new Error("PDF 保存失败，请检查剩余空间后重试。");
+    return installed.blob();
+  }
   const response=await fetch(path);
   if (!response.ok) throw new Error("文件尚未下载。请联网后重试。");
   const blob=await response.blob();
@@ -972,7 +998,6 @@ document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
   const {selectPaper:selection,start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
-  if (button.hasAttribute("data-import-personal")) return document.querySelector("#private-file")?.click();
   if (button.id==="refresh") {
     await updateCatalog(true).then(refreshCatalogView);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
@@ -990,7 +1015,20 @@ document.addEventListener("click",async event=>{
     }
     return;
   }
-  if (selection) return selectPaper(selection);
+  if (selection) {
+    const paper=findPaper(selection);
+    if (paper&&encryptedEdition(paper)) {
+      button.disabled=true;
+      button.textContent="正在打开…";
+      try { await getPack(paper,true); }
+      catch (error) {
+        flash(error instanceof TypeError?"无法下载题包，请检查网络后重试。":error.message);
+        return;
+      } finally { button.disabled=false; button.textContent="使用此卷"; }
+      if (!button.isConnected||route().screen!=="hall") return;
+    }
+    return selectPaper(selection);
+  }
   if (button.dataset.deletePaperHistory) return removePaperHistory(button.dataset.deletePaperHistory);
   if (button.dataset.deleteAttempt) return removeAttempt(button.dataset.deleteAttempt);
   if (button.dataset.manualPaper) return openScoreEntry(findPaper(button.dataset.manualPaper),button.dataset.manualSection);
@@ -1123,13 +1161,6 @@ app.addEventListener("input",event=>{
 });
 app.addEventListener("change",async event=>{
   const file=event.target;
-  if (file.id==="private-file") {
-    file.disabled=true;
-    try { if (file.files[0]) { flash("正在校验个人题包…"); await importPapers(file.files[0]); } }
-    catch (error) { flash(error instanceof SyntaxError?"文件不是有效的湘考试卷题包。":error.message); }
-    finally { file.disabled=false; file.value=""; }
-    return;
-  }
   if (file.dataset.blankId) {
     const a=currentAttempt(), id=Number(file.dataset.blankId);
     if(!a||a.submittedAt!==null||a.section!=="objective") return;
