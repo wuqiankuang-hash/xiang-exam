@@ -369,7 +369,9 @@ function historyView() {
     }).join("");
     return '<article class="history-paper" aria-labelledby="'+titleId+'">'+
       '<header class="history-paper-title"><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2></header>'+
-      '<div class="history-subjects">'+subjects+'</div>'+historyFiles(activePaper)+'</article>';
+      '<div class="history-subjects">'+subjects+'</div>'+
+      '<footer class="history-footer">'+historyFiles(activePaper)+
+      '<button class="button delete-record" data-delete-paper-history="'+html(id)+'">删除使用记录</button></footer></article>';
   }).join("");
   return heading("考试记录")+'<div class="paper-list">'+(cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
     '<div class="backup"><button class="button secondary" data-export>导出备份</button>'+
@@ -512,6 +514,40 @@ clearScore.addEventListener("click",()=>{
   render();
 });
 
+async function clearAttemptMedia(records) {
+  const essayIds=records.filter(a=>a.section==="essay").map(a=>a.id);
+  if (!essayIds.length) return;
+  await Promise.allSettled(essayIds.map(id=>window.XiangPhotos.whenReady(id)));
+  await window.XiangInk.deleteAttempts(essayIds);
+}
+
+async function removePaperHistory(id) {
+  const paper=findPaper(id);
+  if (!paper || busy || dialog.open) return;
+  const records=attempts.filter(a=>a.paper.id===id);
+  const description=records.length?"将删除本机保存的本卷行测和申论作答、照片及成绩。":"将从考试记录移除这套试卷。";
+  busy=true;
+  try {
+    if (!await confirm("删除试卷使用记录",paper.title+"。"+description+"可在试卷大厅重新选用此卷。","确认删除")) return;
+    await clearAttemptMedia(records);
+    const remainingSelection=readSelectedPapers().filter(p=>p.id!==id);
+    localStorage.setItem(selectedPapersKey,JSON.stringify(remainingSelection));
+    selectedPapers=remainingSelection;
+    const deletedUsage=read(deletedUsageKey,{});
+    if (Object.hasOwn(deletedUsage,id)) {
+      delete deletedUsage[id];
+      localStorage.setItem(deletedUsageKey,JSON.stringify(deletedUsage));
+    }
+    const removedIds=new Set(records.map(a=>a.id));
+    const remainingAttempts=attempts.filter(a=>!removedIds.has(a.id));
+    localStorage.setItem(attemptsKey,JSON.stringify(remainingAttempts));
+    attempts=remainingAttempts;
+    if (["history","hall"].includes(route().screen)) render(true);
+    flash("试卷使用记录已删除。");
+  } catch { flash("未能完成使用记录删除，请重试。"); }
+  finally { busy=false; }
+}
+
 async function removeAttempt(id) {
   const original=findAttempt(id);
   if (!original || dialog.open) return;
@@ -525,10 +561,7 @@ async function removeAttempt(id) {
       history[attempt.paper.id]=Math.max(history[attempt.paper.id]||0,attempt.submittedAt);
       localStorage.setItem(deletedUsageKey,JSON.stringify(history));
     }
-    if (attempt.section==="essay") {
-      await window.XiangPhotos.whenReady(id);
-      await window.XiangInk.deleteAttempt(id);
-    }
+    await clearAttemptMedia([attempt]);
     const previous=attempts;
     attempts=attempts.filter(a=>a.id!==id);
     if (!save()) { attempts=previous; return; }
@@ -744,6 +777,7 @@ document.addEventListener("click",async event=>{
     return;
   }
   if (selection) return selectPaper(selection);
+  if (button.dataset.deletePaperHistory) return removePaperHistory(button.dataset.deletePaperHistory);
   if (button.dataset.deleteAttempt) return removeAttempt(button.dataset.deleteAttempt);
   if (button.dataset.manualPaper) return openScoreEntry(findPaper(button.dataset.manualPaper),button.dataset.manualSection);
   if (button.dataset.manualResult) {

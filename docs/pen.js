@@ -173,13 +173,14 @@ async function writePhotos(key,photos) {
   finally { if (writes.get(key)===pending) writes.delete(key); }
 }
 
-async function deleteAttempt(attemptId) {
-  const prefix=attemptId+"/";
-  await Promise.allSettled([...writes].filter(([key])=>key.startsWith(prefix)).map(([,write])=>write));
+async function deleteAttempts(attemptIds) {
+  const prefixes=attemptIds.map(id=>id+"/");
+  await Promise.allSettled([...writes].filter(([key])=>prefixes.some(prefix=>key.startsWith(prefix))).map(([,write])=>write));
   const db=await open();
   await new Promise((resolve,reject)=>{
     const tx=db.transaction("draft","readwrite");
-    tx.objectStore("draft").delete(IDBKeyRange.bound(prefix,prefix+"\uffff"));
+    const drafts=tx.objectStore("draft");
+    for (const prefix of prefixes) drafts.delete(IDBKeyRange.bound(prefix,prefix+"\uffff"));
     tx.oncomplete=resolve;
     tx.onabort=tx.onerror=()=>reject(tx.error);
   });
@@ -470,5 +471,5 @@ async function mount(details,key,options) {
   paint();
 }
 const flushWrites = () => Promise.all(writes.values());
-window.XiangInk={mount,exportPages,readPhotos,writePhotos,deleteAttempt,flushWrites};
+window.XiangInk={mount,exportPages,readPhotos,writePhotos,deleteAttempts,flushWrites};
 })();

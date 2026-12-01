@@ -58,9 +58,11 @@ nav a[aria-current] { color:var(--green); background:var(--mint); }
 .history-record-meta,.history-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
 .history-actions { margin-top:8px; gap:6px; }
 .history-actions .button { padding-inline:10px; min-height:44px; font-size:14px; }
-.history-files { grid-column:1 / -1; border-block-start:1px solid var(--line); padding:0 clamp(12px,2.4vw,22px); }
+.history-footer { grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:8px; border-block-start:1px solid var(--line); padding:6px clamp(12px,2.4vw,22px); }
+.history-footer > .button { min-height:44px; padding-inline:10px; font-size:14px; }
 .history-files summary { min-height:44px; padding:10px 0; color:var(--green); font-size:14px; }
-.history-files .history-actions { margin:0 0 12px; }
+.history-files .history-actions { margin:0 0 6px; }
+.history-files .button { white-space:normal; }
 .delete-record { color:var(--red); background:transparent; border-color:var(--line); }
 .delete-record:hover { background:#faeeeb; }
 .paper-card h2 { margin:3px 0 6px; overflow-wrap:anywhere; font-size:19px }
