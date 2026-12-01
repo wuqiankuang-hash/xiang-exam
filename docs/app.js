@@ -47,7 +47,10 @@ const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
   Array.isArray(b.modules) && Array.isArray(b.materials) && Array.isArray(b.essay?.materials) &&
   b.essay?.tasks?.length &&
   (!b.book || ["objective","essay"].every(section=>Array.isArray(b.book[section]) &&
-    b.book[section].length>0 && b.book[section].every(validImage))) && b.questions.every((q,i)=>q.id===i+1 && q.stem && /^[A-D]$/.test(q.answer) &&
+    b.book[section].length>0 && b.book[section].every(validImage))) &&
+  (!b.optionAreas || Array.isArray(b.optionAreas) && b.optionAreas.every(page=>Array.isArray(page) &&
+    page.every(a=>Array.isArray(a) && a.length===6 && Number.isInteger(a[0]) && a[0]>=1 && a[0]<=120 &&
+      /^[A-D]$/.test(a[1]) && a.slice(2).every(n=>typeof n==="number" && n>=0 && n<=100)))) && b.questions.every((q,i)=>q.id===i+1 && q.stem && /^[A-D]$/.test(q.answer) &&
     q.analysis && ["A","B","C","D"].every(l=>typeof q.options?.[l]==="string") &&
     (!q.image || validImage(q.image)) && (!q.optionImages || ["A","B","C","D"].every(l=>validImage(q.optionImages[l]))));
 
@@ -164,20 +167,6 @@ function essayMaterial(bank) {
     '</div><div class="reading"><h3>资料 '+entry.id+'</h3>'+entry.text.split("\n").map(t=>"<p>"+html(t)+"</p>").join("")+'</div></aside>';
 }
 
-function answerCard(a, bank, review) {
-  const entries=itemList(bank,a.section);
-  return '<details class="panel answer-card" '+(a.section==="essay"?"open":"")+'><summary>答题卡 <span>'+
-    totalAnswered(a)+' / '+entries.length+'</span></summary><div class="answer-grid">'+entries.map(q=>{
-      const marked=a.marks[q.id];
-      const selected=answeredIds(a).has(String(q.id));
-      const wrong=review && a.section==="objective" && selected && a.answers[q.id]!==q.answer;
-      const classes=[a.current===q.id?"current":"",selected?"answered":"",marked?"marked":"",wrong?"wrong":""].join(" ");
-      return '<button class="number '+classes+'" data-jump="'+q.id+'" aria-label="第'+q.id+'题'+
-        (wrong?"，答错":selected?"，已作答":"，未作答")+(marked?"，已标记":"")+'" '+
-        (a.current===q.id?'aria-current="true"':"")+'>'+q.id+'</button>';
-    }).join("")+'</div></details>';
-}
-
 function choices(a, bank, q, review) {
   const unit=bank.modules.find(m=>q.id>=m.from&&q.id<=m.to);
   return '<section class="panel question"><p class="label">'+html(unit.name)+' · 单项选择</p>'+
@@ -224,22 +213,20 @@ function essay(a, task, review) {
 
 function examBook(a, bank) {
   const isEssay=a.section==="essay";
-  const length=itemList(bank,a.section).length;
-  const current=a.bookPane==="sheet"?"sheet":"book";
-  const pages=window.XiangPaper.book(bank,a.section,a.bookPage||1).total;
+  const list=itemList(bank,a.section);
+  const pages=window.XiangPaper.pages(bank,a.section).length;
   if (!pages) return null;
-  const nav='<div class="paper-tabs" aria-label="试卷视图"><button class="button secondary" data-pane="book" aria-pressed="'+
-    (current==="book")+'">原卷题本</button><button class="button secondary" data-pane="sheet" aria-pressed="'+
-    (current==="sheet")+'">'+(isEssay?"方格答题纸":"行测答题卡")+'</button><span id="paper-progress">'+
-    totalAnswered(a)+' / '+length+' 已作答</span></div>';
-  let view;
-  if (current==="book") view=window.XiangPaper.bookView(bank,a.section,Math.min(a.bookPage||1,pages));
-  else if (isEssay) view=answerCard(a,bank,false)+essay(a,bank.essay.tasks[a.current-1]||bank.essay.tasks[0],false);
-  else view=window.XiangPaper.card(a,bank);
+  const total=pages+(isEssay?list.length:0);
+  const position=Math.min(a.bookPage||1,total);
+  const progress='<div class="paper-progress"><span id="paper-progress">'+totalAnswered(a)+' / '+list.length+
+    ' 已作答</span><span>'+(isEssay?"翻至作答页，直接在题目下用笔书写。":"直接点选原卷题目中的 A–D。")+'</span></div>';
+  const view=position<=pages?window.XiangPaper.pageView(a,bank,position):
+    essay(a,list[position-pages-1],false);
+  const pager=window.XiangPaper.pager(position,total);
   return '<div class="exam-head"><div>'+link("← 试卷","paper",a.paper.id,"back-link")+'<h1>'+sections[a.section].title+
     '</h1><p class="muted">'+html(a.paper.title)+' · V'+html(a.paper.version)+'</p></div>'+
     '<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
-    '<button class="button primary" data-submit>交卷</button></div></div>'+nav+view;
+    '<button class="button primary" data-submit>交卷</button></div></div>'+progress+pager+view+pager;
 }
 
 function exam(a, bank) {
@@ -258,7 +245,7 @@ function exam(a, bank) {
     link("← 试卷","paper",a.paper.id,"back-link"))+'<h1>'+(review?"原卷复盘":sections[a.section].title)+
     '</h1><p class="muted">'+html(a.paper.title)+' · V'+html(a.paper.version)+'</p></div><div class="exam-actions">'+
     (review?"":'<span class="timer" id="timer" role="timer">--:--:--</span><button class="button primary" data-submit>交卷</button>')+
-    '</div></div>'+answerCard(a,bank,review)+'<div class="exam-columns '+(material?"with-material":"")+'">'+material+
+    '</div></div>'+'<div class="exam-columns '+(material?"with-material":"")+'">'+material+
     '<div class="exam-work">'+(isEssay?essay(a,question,review):choices(a,bank,question,review))+
     '<div class="question-controls">'+step(a.current-1,"← 上一题",false,a.current<=1)+
     (review?"":'<button class="button secondary mark" aria-pressed="'+!!a.marks[a.current]+'" data-mark>'+
@@ -302,10 +289,9 @@ function historyView() {
     '<input type="file" hidden id="backup-file" accept=".json,application/json"></div>';
 }
 
-async function render(focus=false, keepCards=false) {
+async function render(focus=false) {
   const token=++revision;
   const {screen,id}=route();
-  const cardOpen=keepCards && !!app.querySelector(".answer-card[open]");
   for (const item of document.querySelectorAll("[data-nav]")) {
     if (item.dataset.nav===(["result","history"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
     else item.removeAttribute("aria-current");
@@ -332,7 +318,8 @@ async function render(focus=false, keepCards=false) {
   const ink=app.querySelector(".ink-pad");
   if (ink) {
     const target=currentAttempt();
-    const number=target.current;
+    const paperPages=window.XiangPaper.pages(packs.get(keyOf(target.paper)),"essay").length;
+    const number=target.submittedAt===null && target.bookPage>paperPages ? target.bookPage-paperPages : target.current;
     const task=packs.get(keyOf(target.paper)).essay.tasks[number-1];
     window.XiangInk.mount(ink,target.id+"/"+number,{
       readOnly:target.submittedAt!==null,canWrite:()=>target.submittedAt===null&&Date.now()<target.deadline,
@@ -342,14 +329,12 @@ async function render(focus=false, keepCards=false) {
         if (currentAttempt()?.id===target.id && target.current===number) {
           const useText=app.querySelector("#use-transcription");
           if(useText) useText.checked=false;
-          updateProgress(target,number);
+          updateProgress(target);
         }
         save();
       }
     });
   }
-  const card=app.querySelector(".answer-card");
-  if (cardOpen && card) card.open=true;
   if (focus) {
     window.scrollTo(0,0);
     const title=app.querySelector("h1");
@@ -360,19 +345,10 @@ async function render(focus=false, keepCards=false) {
   showUpdate();
 }
 
-function updateProgress(a, id) {
+function updateProgress(a) {
   const size=a.section==="essay"?4:120;
-  const counted=totalAnswered(a);
-  const card=app.querySelector(".answer-card summary span");
-  if (card) card.textContent=counted+" / "+size;
   const visible=app.querySelector("#paper-progress");
-  if (visible) visible.textContent=counted+" / "+size+" 已作答";
-  const jump=app.querySelector('[data-jump="'+id+'"]');
-  const mark=answeredIds(a).has(String(id));
-  if (jump) {
-    jump.classList.toggle("answered",mark);
-    jump.setAttribute("aria-label","第"+id+"题，"+(mark?"已作答":"未作答")+(a.marks[id]?"，已标记":""));
-  }
+  if (visible) visible.textContent=totalAnswered(a)+" / "+size+" 已作答";
 }
 
 function confirm(title, message, caption) {
@@ -559,7 +535,7 @@ async function restore(input) {
 document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
-  const {start,id,download,jump,material,letter,grade,pane,bookPage,cardId}=button.dataset;
+  const {start,id,download,jump,material,letter,grade,bookPage,inlineId}=button.dataset;
   if (button.id==="refresh") {
     await updateCatalog(true);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
@@ -615,26 +591,27 @@ document.addEventListener("click",async event=>{
   const bank=packs.get(keyOf(a.paper));
   if (!bank) return;
   if (a.submittedAt===null && Date.now()>=a.deadline) return finish(a,bank);
-  if (pane && a.submittedAt===null && ["book","sheet"].includes(pane)) {
-    a.bookPane=pane; save(); await render(false,true); return;
-  }
   if (bookPage && a.submittedAt===null) {
-    const total=window.XiangPaper.book(bank,a.section,a.bookPage||1).total;
+    const pages=window.XiangPaper.pages(bank,a.section).length;
+    const total=pages+(a.section==="essay"?bank.essay.tasks.length:0);
     const page=Number(bookPage);
-    if (page>=1&&page<=total) {a.bookPage=page;save();await render();window.scrollTo(0,0);}
+    if (page>=1&&page<=total) {
+      a.bookPage=page;
+      if (a.section==="essay"&&page>pages) a.current=page-pages;
+      save();await render();window.scrollTo(0,0);
+    }
     return;
   }
-  if (cardId && a.submittedAt===null && /^[A-D]$/.test(letter) && bank.questions[+cardId-1]) {
-    const next=a.answers[cardId]===letter?null:letter;
-    if(next) a.answers[cardId]=next; else delete a.answers[cardId];
-    a.current=Number(cardId);
-    const row=button.closest(".omr-line");
-    row.querySelectorAll(".bubble").forEach(bubble=>{
-      const selected=bubble.dataset.letter===next;
-      bubble.classList.toggle("bubble-filled",selected);
-      bubble.setAttribute("aria-pressed",String(selected));
+  if (inlineId && a.submittedAt===null && /^[A-D]$/.test(letter) && bank.questions[+inlineId-1]) {
+    const next=a.answers[inlineId]===letter?null:letter;
+    if(next) a.answers[inlineId]=next; else delete a.answers[inlineId];
+    a.current=Number(inlineId);
+    app.querySelectorAll('[data-inline-id="'+inlineId+'"]').forEach(option=>{
+      const selected=option.dataset.letter===next;
+      option.classList.toggle("chosen",selected);
+      option.setAttribute("aria-pressed",String(selected));
     });
-    updateProgress(a,cardId); save(); return;
+    updateProgress(a); save(); return;
   }
   if (button.hasAttribute("data-recognize") && a.submittedAt===null) return previewInk(a,button);
   if (material) {
@@ -646,7 +623,7 @@ document.addEventListener("click",async event=>{
   if (jump && +jump>=1 && +jump<=itemList(bank,a.section).length) {
     a.current=+jump;
     save();
-    await render(false,true);
+    await render();
     app.querySelector("#question-title")?.focus();
     return;
   }
@@ -655,12 +632,12 @@ document.addEventListener("click",async event=>{
   if (letter && /^[A-D]$/.test(letter)) {
     if (a.answers[a.current]===letter) delete a.answers[a.current]; else a.answers[a.current]=letter;
     save();
-    await render(false,true);
+    await render();
     app.querySelector('[data-letter="'+letter+'"]')?.focus({preventScroll:true});
   } else if (button.hasAttribute("data-mark")) {
     a.marks[a.current]=!a.marks[a.current];
     save();
-    await render(false,true);
+    await render();
     app.querySelector("[data-mark]")?.focus({preventScroll:true});
   } else if (button.hasAttribute("data-submit")) {
     const missing=itemList(bank,a.section).length-totalAnswered(a);
@@ -683,7 +660,7 @@ app.addEventListener("input",event=>{
   const counter=app.querySelector("#word-count");
   counter.textContent=count+" / "+task.max+" 字";
   counter.classList.toggle("over-limit",count>task.max);
-  updateProgress(a,task.id);
+  updateProgress(a);
   save();
 });
 app.addEventListener("change",async event=>{
@@ -727,7 +704,7 @@ window.addEventListener("online",()=>{
 window.addEventListener("storage",event=>{
   if (event.key===attemptsKey && !runningGrades.size) {
     attempts=read(attemptsKey,[]);
-    render(false,true);
+    render();
   }
 });
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){timer();expiredAttempts();}});

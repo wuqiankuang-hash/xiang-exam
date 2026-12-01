@@ -96,10 +96,7 @@ nav a[aria-current] { color:var(--green); background:var(--mint); }
 .exam-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:12px }
 .timer { color:var(--green); padding:6px 13px; border-radius:9px; background:var(--mint); font-size:21px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.4 }
 .timer.low,.over-limit { color:var(--red) }
-.answer-card { padding:10px 16px; margin-bottom:15px }
 summary { font-weight:700; cursor:pointer; min-height:36px; padding:5px 0 }
-.answer-card summary span { float:right; color:var(--soft); font-size:14px }
-.answer-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(37px,1fr)); gap:7px; margin:8px 0 }
 .number { min-width:38px; min-height:40px; border:1px solid var(--line); border-radius:8px; background:#f7f8f2; font-weight:650; position:relative; }
 .number.answered { background:var(--mint); border-color:#bed1c3 }
 .number.marked::after { content:""; width:7px; height:7px; border-radius:100%; background:#9c6618; position:absolute; right:3px; top:3px }
@@ -210,10 +207,7 @@ dialog::backdrop { background:#102b20a6 }
 .ink-pad.expanded { position:fixed;inset:14px;z-index:8;overflow:auto;box-shadow:0 0 0 30px #203b2e8a;padding:16px }
 .ink-pad.expanded .ink-area { width:min(820px,100%);margin:auto }
 
-.paper-tabs,.book-pager {display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:0 auto 12px;max-width:930px}
-.paper-tabs {position:sticky;top:env(safe-area-inset-top,0);z-index:2;background:var(--canvas);padding:9px 0;border-bottom:1px solid var(--line)}
-.paper-tabs button[aria-pressed=true] {background:var(--green);color:white}
-.paper-tabs>span {margin-left:auto;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+.book-pager {display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:0 auto 12px;max-width:930px}
 .book-pager {justify-content:space-between}
 .book-pager span {font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
 .paper-sheet {background:white;border:1px solid #d9d9d2;border-radius:4px;box-shadow:0 4px 14px #4d554011;max-width:930px;margin:14px auto;min-width:0}
@@ -223,16 +217,10 @@ dialog::backdrop { background:#102b20a6 }
 .essay-sheet .ink-pad h3 {margin:0 0 9px}
 .essay-sheet .ink-area canvas {border:1px solid #bdc8bb;background:#fff;border-radius:0;}
 .essay-sheet .reference {padding:9px 12px;}
-.exam-answer-sheet {padding:clamp(14px,3.5vw,40px)}
-.sheet-title {text-align:center;margin-bottom:20px;border-bottom:1px solid #9ba599;padding:12px 0 15px}
-.sheet-title h2 {font-family:"Songti SC","SimSun",serif;font-size:clamp(25px,3.3vw,42px)}
-.sheet-title p {margin-top:8px;color:var(--soft);font-size:14px}
-.omr-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px}
-.omr-column {padding:3px;border-right:1px solid #d1d8cf}
-.omr-column:last-child {border:0}
-.omr-line {display:grid;grid-template-columns:29px repeat(4,minmax(26px,1fr));gap:2px;align-items:center;margin:0 4px 5px 2px}
-.omr-index {font-weight:700;font-variant-numeric:tabular-nums;text-align:right;padding-right:4px}
-.bubble {background:#fff;color:#243630;min-height:35px;min-width:0;border:1px solid #8d9c90;border-radius:100%;padding:2px 0;font-family:Arial,sans-serif;font-size:13px;font-weight:600;touch-action:manipulation}
-.bubble-filled {background:#263831;color:white;border-color:#263831}
-@media(max-width:770px) { .omr-grid {grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px} .omr-column:nth-child(even){border:0} .omr-column {margin-bottom:14px} }
-@media(max-width:425px) { .paper-tabs>span {margin-left:0} .omr-grid{grid-template-columns:minmax(0,1fr)} .omr-column{border:0} }
+
+.paper-progress {display:flex;justify-content:space-between;gap:12px;max-width:930px;margin:0 auto 12px;color:var(--soft);font-size:14px}
+.book-sheet {position:relative}
+.inline-answer {position:absolute;z-index:1;appearance:none;background:transparent;border:1px solid transparent;border-radius:6px;touch-action:manipulation;padding:0}
+.inline-answer.chosen {border:2px solid #22684d;background:#70b38f44}
+.inline-answer:focus-visible {outline:2px solid #22684d;outline-offset:0}
+@media(hover:hover) { .inline-answer:hover {background:#8fb7a733} }
