@@ -197,8 +197,8 @@ function selectPaper(id,replace=false) {
 function historyFiles(paper) {
   return '<details class="history-files"><summary>试卷文件</summary><div class="history-actions">'+
     '<button class="button secondary" data-download="'+html(paper.id)+'">下载整卷供离线使用</button>'+
-    (paper.print?'<a class="button secondary" href="./'+html(paper.print.exam)+'" download="2027湖南省考-手写试题册.pdf">下载试题册 PDF</a>'+
-      '<a class="button secondary" href="./'+html(paper.print.solutions)+'" download="2027湖南省考-参考答案与解析.pdf">下载答案解析 PDF</a>':"")+
+    (paper.print?'<a class="button secondary" data-print href="./'+html(paper.print.exam)+'" download="'+html(paper.title)+'-试题册.pdf">下载试题册 PDF</a>'+
+      '<a class="button secondary" data-print href="./'+html(paper.print.solutions)+'" download="'+html(paper.title)+'-答案解析.pdf">下载答案解析 PDF</a>':"")+
     '</div></details>';
 }
 
@@ -398,7 +398,7 @@ function historyView() {
   return heading("考试记录")+'<div class="paper-list">'+(cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
     '<div class="backup"><button class="button secondary" data-export>导出备份</button>'+
     '<button class="button secondary" data-import>恢复备份</button>'+
-    '<input type="file" hidden id="backup-file" accept=".json,application/json"></div>';
+    '<input type="file" hidden id="backup-file" accept=".json,.txt,application/json,text/plain"></div>';
 }
 
 async function render(focus=false) {
@@ -712,16 +712,120 @@ async function offerGrade(a, manual=false) {
   }
 }
 
-function downloadBackup() {
-  const data=new Blob([JSON.stringify({schema:1,attempts})],{type:"application/json"});
-  const blob=URL.createObjectURL(data);
+function downloadFile(file) {
+  const blob=URL.createObjectURL(file);
   const download=document.createElement("a");
   download.href=blob;
-  download.download="湘考试卷-考试记录.json";
+  download.download=file.name;
   document.body.append(download);
   download.click();
   download.remove();
   setTimeout(()=>URL.revokeObjectURL(blob),30000);
+}
+
+const standalone=()=>navigator.standalone===true || matchMedia("(display-mode: standalone)").matches ||
+  matchMedia("(display-mode: fullscreen)").matches;
+const appleTouch=()=>navigator.standalone===true || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
+const fileDialog=document.querySelector("#file-save");
+const fileStatus=document.querySelector("#file-status");
+const fileAction=document.querySelector("#file-action");
+const fileLink=document.querySelector("#file-link");
+let fileJob=null;
+
+async function pdfBlob(path,requireCache=false) {
+  const store=await window.caches?.open("xiang-exam-print-v1").catch(()=>null);
+  const saved=await store?.match(path);
+  if (saved) return saved.blob();
+  const response=await fetch(path);
+  if (!response.ok) throw new Error("文件尚未下载。请联网后重试。");
+  const blob=await response.blob();
+  if (await blob.slice(0,5).text()!=="%PDF-") throw new Error("文件内容有误，请稍后重试。");
+  if (store) {
+    try { await store.put(path,new Response(blob,{headers:{"Content-Type":"application/pdf"}})); }
+    catch { if (requireCache) throw new Error("PDF 离线保存失败，请检查设备剩余空间。"); }
+  } else if (requireCache) throw new Error("当前设备无法保存离线 PDF。");
+  return blob;
+}
+
+function canShareFile(file) {
+  try { return !!navigator.share && !!navigator.canShare?.({files:[file]}); }
+  catch { return false; }
+}
+function fallbackSave(job) {
+  if (appleTouch() && job.url) {
+    fileLink.value=job.url;
+    fileLink.hidden=false;
+    fileStatus.textContent="可将链接复制到 Safari，打开 PDF 后存储到“文件”。";
+    fileAction.textContent="复制文件链接";
+    job.mode="copy";
+  } else if (appleTouch()) {
+    fileStatus.textContent="可复制备份内容并保存为 .txt 文件，之后可用“恢复备份”导入。";
+    fileAction.textContent="复制备份内容";
+    job.mode="copy";
+  } else {
+    job.mode="download";
+    fileAction.textContent="下载文件";
+    fileStatus.textContent="文件已准备好。";
+  }
+}
+async function prepareSave(name,load,url="") {
+  const job={name,url};
+  fileJob=job;
+  document.querySelector("#file-title").textContent=name;
+  fileStatus.textContent="正在准备文件…";
+  fileLink.hidden=true;
+  fileAction.hidden=false;
+  fileAction.disabled=true;
+  fileAction.textContent="存储文件";
+  fileDialog.showModal();
+  try {
+    const blob=await load();
+    if (job!==fileJob || !fileDialog.open) return;
+    job.file=new File([blob],name,{type:url?"application/pdf":blob.type});
+    if (!url && !canShareFile(job.file)) {
+      job.file=new File([blob],name.replace(/\.json$/,".txt"),{type:"text/plain"});
+    }
+    if (canShareFile(job.file)) {
+      job.mode="share";
+      fileStatus.textContent="点“存储文件”，在系统菜单中选择保存位置。";
+    } else fallbackSave(job);
+    fileAction.disabled=false;
+  } catch {
+    if (job!==fileJob) return;
+    fileStatus.textContent="文件暂时无法读取。请检查网络，返回后可重新下载。";
+    fileAction.hidden=true;
+  }
+}
+document.querySelector("#file-close").onclick=()=>fileDialog.close();
+fileDialog.onclose=()=>{fileJob=null;};
+fileAction.onclick=async()=>{
+  const job=fileJob;
+  if (!job?.file) return;
+  fileAction.disabled=true;
+  try {
+    if (job.mode==="share") await navigator.share({files:[job.file]});
+    else if (job.mode==="copy") await navigator.clipboard.writeText(job.url||await job.file.text());
+    else downloadFile(job.file);
+    fileDialog.close();
+  } catch(error) {
+    if (job!==fileJob) return;
+    if (error.name==="AbortError") fileDialog.close();
+    else if (job.mode==="share") fallbackSave(job);
+    else if (job.mode==="copy") {
+      fileLink.value=job.url||await job.file.text();
+      fileLink.hidden=false;
+      fileLink.focus();
+      fileLink.select();
+      fileStatus.textContent=job.url?"请长按复制文件链接。":"请长按复制备份内容。";
+    } else fileStatus.textContent="保存失败，请重试。";
+  } finally { if (job===fileJob) fileAction.disabled=false; }
+};
+function downloadBackup() {
+  const name="湘考试卷-考试记录.json";
+  const file=new File([JSON.stringify({schema:1,attempts})],name,{type:"application/json"});
+  if (standalone()) return prepareSave(name,()=>file);
+  downloadFile(file);
 }
 
 function validBackup(a) {
@@ -778,6 +882,11 @@ async function restore(input) {
 }
 
 document.addEventListener("click",async event=>{
+  const pdf=event.target.closest("a[data-print]");
+  if (pdf && standalone()) {
+    event.preventDefault();
+    return prepareSave(pdf.download,()=>pdfBlob(pdf.href),pdf.href);
+  }
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
   const {selectPaper:selection,start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
@@ -839,7 +948,11 @@ document.addEventListener("click",async event=>{
     button.disabled=true;
     try {
       await getPack(paper,true);
-      if (download) { flash("整套试卷已下载。"); return render(); }
+      if (download) {
+        if (paper.print) await Promise.all(Object.values(paper.print).map(path=>pdfBlob(path,true)));
+        flash("整套试卷已下载。");
+        return;
+      }
       await expiredAttempts();
       const existing=otherAttempts(attempts,paper.id,section).find(a=>a.submittedAt===null);
       if (existing && !restart) return go("exam",existing.id);

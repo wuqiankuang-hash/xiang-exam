@@ -35,6 +35,15 @@
 <div id="updates" class="updates" hidden></div>
 <main id="workspace" tabindex="-1"><p class="loading">正在打开试卷大厅…</p></main>
 <div id="notice" class="toast" role="status" aria-live="polite"></div>
+<dialog id="file-save" aria-labelledby="file-title">
+  <h2 id="file-title">保存文件</h2>
+  <p id="file-status" role="status"></p>
+  <textarea id="file-link" readonly aria-label="复制内容" rows="3" hidden></textarea>
+  <div class="actions">
+    <button type="button" id="file-close" class="button secondary" autofocus>返回考试记录</button>
+    <button type="button" id="file-action" class="button primary" disabled>存储文件</button>
+  </div>
+</dialog>
 <dialog id="confirm" aria-labelledby="confirm-title">
   <h2 id="confirm-title"></h2>
   <p id="confirm-text"></p>

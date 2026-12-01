@@ -1,4 +1,4 @@
-const CACHE = "xiang-exam-shell-v23";
+const CACHE = "xiang-exam-shell-v24";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;
@@ -23,6 +23,10 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
   const path = new URL(request.url).pathname;
+  if (path.startsWith(SCOPE_PATH+"papers/") && /\.(exam|solutions)\.pdf$/.test(path) && !request.headers.has("Range")) {
+    event.respondWith(caches.open("xiang-exam-print-v1").then(async cache=>(await cache.match(request))||fetch(request)));
+    return;
+  }
   if (request.mode === "navigate" && (path===SCOPE_PATH || path===ENTRY_PATH)) {
     event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(ENTRY)) || fetch(request)));
     return;
