@@ -193,7 +193,9 @@ dialog::backdrop { background:#102b20a6 }
 .ink-area canvas[data-tool="pan"] {cursor:grab}
 .ink-index,.ink-touch { font-size:13px }
 .ink-canvas-scroll {overflow:auto;border:1px solid #bdc8bb;margin:7px 0;overscroll-behavior:contain;}
+.ink-paper {position:relative;width:100%}
 .ink-area canvas {display:block;width:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ink-paper .ink-live {position:absolute;inset:0;pointer-events:none}
 .ink-export {min-height:39px;font-size:13px;align-self:flex-start}
 .import-line { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px }
 .import-line .button { min-height:38px;font-size:13px; }
@@ -202,7 +204,7 @@ dialog::backdrop { background:#102b20a6 }
 .ink-zoom {box-sizing:border-box;width:calc(100% - 16px);height:calc(100% - 16px);height:calc(100dvh - 16px);max-width:none;max-height:none;padding:clamp(8px,1.7vw,18px);overflow:hidden}
 .ink-zoom .ink-area {height:100%;display:flex;flex-direction:column;min-height:0}
 .ink-zoom .ink-canvas-scroll {flex:1 1 auto;min-height:0;background:#fff;position:relative}
-.ink-zoom .ink-area canvas {width:max(118%,900px);max-width:none;}
+.ink-zoom .ink-paper {width:max(118%,900px);}
 .ink-zoom .ink-pan {display:inline-flex}
 
 .book-pager {display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:0 auto 12px;max-width:930px}
@@ -265,6 +267,16 @@ dialog::backdrop { background:#102b20a6 }
 .essay-sheet .stem {font:inherit;margin:0 0 8px}
 .essay-instructions {font-size:.92em;color:#282c28;margin:0 0 16px}
 .essay-sheet .ink-pad h3 {font-family:var(--ui)}
+.essay-sheet:has(.transcription),.essay-sheet:has(.transcription) :is(.ink-pad,.ink-hint,.ink-touch,button) {
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-touch-callout:none;
+}
+.essay-sheet:has(.transcription) textarea {
+  user-select:text;
+  -webkit-user-select:text;
+  -webkit-touch-callout:default;
+}
 .essay-sheet :is(.analysis,.reference,.draft) {background:#fff;border-radius:0}
 .essay-sheet :is(.analysis,.reference) {padding:12px 0;border-top:1px solid #a3a9a2}
 .ink-toolbar,.ink-touch,.ink-hint,.ink-export {font-family:var(--ui)}
