@@ -1,0 +1,157 @@
+(() => {
+"use strict";
+
+const pending=new Map();
+const jpegLimit=175000;
+const photoLimit=24*1024*1024;
+const validPhoto=value=>typeof value==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+
+async function encodePhoto(file) {
+  if (!file.size || file.size>photoLimit) throw new Error("请选择 24 MB 以内的照片。");
+  if (file.type && !/^image\/(?:jpeg|png|webp|heic|heif|avif|bmp|tiff)$/i.test(file.type)) {
+    throw new Error("请选择相机照片或 JPG、PNG 等图片。");
+  }
+  const src=URL.createObjectURL(file);
+  const image=new Image();
+  try {
+    image.src=src;
+    try { await image.decode(); } catch { throw new Error("照片无法读取。请重拍，或选择 JPG、PNG 图片。"); }
+    const canvas=document.createElement("canvas");
+    const ctx=canvas.getContext("2d",{alpha:false});
+    const longest=Math.max(image.naturalWidth,image.naturalHeight);
+    if (!longest) throw new Error("照片没有有效内容。");
+    for (const maxSide of [1800,1500,1200,1000]) {
+      const scale=Math.min(1,maxSide/longest);
+      canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+      ctx.fillStyle="white";
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      for (const quality of [.88,.78,.67,.58]) {
+        const jpeg=canvas.toDataURL("image/jpeg",quality);
+        if (validPhoto(jpeg)&&jpeg.length<=jpegLimit) return jpeg;
+      }
+    }
+    throw new Error("这张照片内容过多，请只拍清楚的答题纸。");
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+
+async function mount(section,options) {
+  const {key,attemptId,readOnly,limit}=options;
+  section.insertAdjacentHTML("beforeend",
+    (readOnly?"":'<p class="photo-hint">在纸上作答，按页拍清楚。照片先保存在本机，交卷时发送评分。</p>'+
+      '<div class="photo-actions"><button type="button" class="button primary" data-photo-camera>拍照上传</button>'+
+      '<button type="button" class="button secondary" data-photo-library>从相册选择</button></div>'+
+      '<input type="file" class="photo-camera-input" accept="image/*" capture="environment" hidden aria-label="拍摄答卷">'+
+      '<input type="file" class="photo-library-input" accept="image/*" multiple hidden aria-label="选择答卷照片">')+
+    '<p class="photo-status" role="status"></p><ul class="photo-pages" aria-label="答卷照片"></ul>'+
+    '<dialog class="photo-viewer" aria-label="答卷照片预览"><form method="dialog"><button class="button secondary">关闭预览</button></form>'+
+    '<img alt=""></dialog>');
+  const list=section.querySelector(".photo-pages");
+  const status=section.querySelector(".photo-status");
+  const viewer=section.querySelector(".photo-viewer");
+  const camera=section.querySelector(".photo-camera-input");
+  const library=section.querySelector(".photo-library-input");
+  const addButtons=[...section.querySelectorAll("[data-photo-camera],[data-photo-library]")];
+  let photos;
+  let replace=null;
+
+  function display() {
+    const saving=pending.has(attemptId);
+    status.textContent=saving?"正在处理照片…":photos.length?"已添加 "+photos.length+" 页"+
+      (readOnly?"":"（最多 "+limit+" 页）"):(readOnly?"找不到本机答卷照片。":options.hasLegacy?
+        "已保留本题旧笔迹。上传照片后，本题按照片识别。":"尚未添加照片（最多 "+limit+" 页）");
+    for (const button of addButtons) button.disabled=saving||photos.length>=limit;
+    list.innerHTML=photos.map((photo,i)=>{
+      const label="第 "+(i+1)+" 页";
+      return '<li><button type="button" class="photo-thumb" data-photo-open="'+i+'" aria-label="预览'+label+'">'+
+        '<img src="'+photo+'" alt="">'+label+'</button>'+
+        (readOnly?"":'<div class="photo-page-actions"><button type="button" aria-label="重拍'+label+'" data-photo-replace="'+i+'">重拍</button>'+
+          (i>0?'<button type="button" aria-label="把'+label+'前移" data-photo-earlier="'+i+'">前移</button>':"")+
+          '<button type="button" aria-label="移除'+label+'" data-photo-remove="'+i+'">移除</button></div>')+'</li>';
+    }).join("");
+    for (const button of list.querySelectorAll("[data-photo-replace],[data-photo-earlier],[data-photo-remove]")) button.disabled=saving;
+  }
+
+  status.textContent="正在读取答卷照片…";
+  for (const button of addButtons) button.disabled=true;
+  try {
+    photos=(await window.XiangInk.readPhotos(key)).filter(validPhoto);
+  } catch {
+    status.textContent="本机暂时无法读取或保存照片。";
+    return;
+  }
+  if (!section.isConnected) return;
+  if (!readOnly&&photos.length&&!options.hasPhotos) options.saved(true);
+  display();
+
+  function update(makePages) {
+    if (readOnly||!options.canWrite()||pending.has(attemptId)) return;
+    const task=Promise.resolve().then(makePages).then(async pages=>{
+      await window.XiangInk.writePhotos(key,pages);
+      photos=pages;
+      options.saved(photos.length>0);
+    }).catch(error=>options.notice(error.message||"照片保存失败。")).finally(()=>{
+      pending.delete(attemptId);
+      if (section.isConnected) display();
+    });
+    pending.set(attemptId,task);
+    display();
+  }
+
+  section.addEventListener("click",event=>{
+    const button=event.target.closest("button");
+    if (!button||button.disabled) return;
+    const data=button.dataset;
+    if (data.photoOpen!==undefined) {
+      const image=viewer.querySelector("img");
+      image.src=photos[Number(data.photoOpen)];
+      image.alt="答卷第 "+(Number(data.photoOpen)+1)+" 页";
+      viewer.showModal();
+      return;
+    }
+    if (readOnly||!options.canWrite()) return;
+    if (data.photoReplace!==undefined) {
+      replace=Number(data.photoReplace);
+      camera.click();
+    } else if (data.photoCamera!==undefined||data.photoLibrary!==undefined) {
+      replace=null;
+      (data.photoCamera!==undefined?camera:library).click();
+    } else if (data.photoRemove!==undefined) {
+      update(()=>photos.filter((_,index)=>index!==Number(data.photoRemove)));
+    } else if (data.photoEarlier!==undefined) {
+      const i=Number(data.photoEarlier);
+      update(()=>{
+        const pages=photos.slice();
+        [pages[i-1],pages[i]]=[pages[i],pages[i-1]];
+        return pages;
+      });
+    }
+  });
+  section.addEventListener("change",event=>{
+    const input=event.target;
+    if (input!==camera&&input!==library) return;
+    const files=Array.from(input.files);
+    const index=replace;
+    replace=null;
+    input.value="";
+    if (!files.length) return;
+    if (index===null&&photos.length+files.length>limit) {
+      options.notice("本题还可添加 "+(limit-photos.length)+" 页，请减少选择。");
+      return;
+    }
+    update(async()=>{
+      const images=[];
+      for (const file of files) images.push(await encodePhoto(file));
+      const pages=photos.slice();
+      if (index===null) pages.push(...images);
+      else pages[index]=images[0];
+      return pages;
+    });
+  });
+}
+
+window.XiangPhotos={mount,whenReady:id=>pending.get(id)};
+})();

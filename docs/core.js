@@ -40,13 +40,17 @@
       }))
     };
   }
+  function essayImages(attempt) {
+    return [...new Set([attempt.inkDrafts,attempt.photoDrafts].flatMap(drafts=>
+      Object.entries(drafts||{}).filter(([,present])=>present).map(([id])=>id)))];
+  }
 
   function submit(attempt, bank, now = Date.now()) {
     if (attempt.submittedAt !== null) return;
     attempt.submittedAt = Math.min(now, attempt.deadline);
     if (attempt.section === "objective") {
       attempt.grade = gradeObjective(bank, attempt.answers);
-    } else if (Object.values(attempt.answers).every(answer => !answer.trim()) && !Object.values(attempt.inkDrafts||{}).some(Boolean)) {
+    } else if (Object.values(attempt.answers).every(answer => !answer.trim()) && !essayImages(attempt).length) {
       attempt.grade = gradeBlankEssay(bank);
     }
   }
@@ -76,5 +80,5 @@
     return { kind: "ai", items, score: Math.round(items.reduce((sum, item) => sum + item.score, 0) * 10) / 10 };
   }
 
-  globalThis.XiangExam = { sections, itemList, charCount, gradeObjective, makeAttempt, submit, otherAttempts, normalizeGrade };
+  globalThis.XiangExam = { sections, itemList, charCount, gradeObjective, makeAttempt, submit, otherAttempts, normalizeGrade, essayImages };
 })();

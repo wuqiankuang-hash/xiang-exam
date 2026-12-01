@@ -147,6 +147,7 @@ function paintPage(ctx,page,grid) {
 async function exportPages(key) {
   if (writes.has(key)) await writes.get(key);
   const draft=await storage(key);
+  if (draft?.photos?.length) return draft.photos;
   const canvas=document.createElement("canvas");
   canvas.width=WIDTH;
   canvas.height=HEIGHT;
@@ -155,6 +156,21 @@ async function exportPages(key) {
     paintPage(ctx,page,false);
     return canvas.toDataURL("image/jpeg",.76);
   });
+}
+
+async function readPhotos(key) {
+  if (writes.has(key)) await writes.get(key);
+  return (await storage(key))?.photos||[];
+}
+
+async function writePhotos(key,photos) {
+  const pending=Promise.resolve(writes.get(key)).catch(()=>{}).then(async()=>{
+    const draft=await storage(key);
+    await storage(key,{...draft,photos});
+  });
+  writes.set(key,pending);
+  try { await pending; }
+  finally { if (writes.get(key)===pending) writes.delete(key); }
 }
 
 async function deleteAttempt(attemptId) {
@@ -454,5 +470,5 @@ async function mount(details,key,options) {
   paint();
 }
 const flushWrites = () => Promise.all(writes.values());
-window.XiangInk={mount,exportPages,deleteAttempt,flushWrites};
+window.XiangInk={mount,exportPages,readPhotos,writePhotos,deleteAttempt,flushWrites};
 })();

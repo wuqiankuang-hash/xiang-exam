@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 
-const { sections, itemList, charCount, makeAttempt, submit, otherAttempts, normalizeGrade } = window.XiangExam;
+const { sections, itemList, charCount, makeAttempt, submit, otherAttempts, normalizeGrade, essayImages } = window.XiangExam;
 const app = document.querySelector("#workspace");
 const dialog = document.querySelector("#confirm");
 const notice = document.querySelector("#notice");
@@ -123,7 +123,7 @@ const findAttempt = id => attempts.find(item=>item.id===id);
 const currentAttempt = () => route().screen==="exam" ? findAttempt(route().id) : null;
 const answeredIds = attempt => new Set([
   ...Object.entries(attempt.answers).filter(([,text])=>text.trim()).map(([id])=>id),
-  ...Object.entries(attempt.inkDrafts||{}).filter(([,value])=>value).map(([id])=>id)
+  ...essayImages(attempt)
 ]);
 const totalAnswered = attempt => answeredIds(attempt).size;
 const link = (caption,screen,id,classes="button primary") => '<a class="'+classes+'" href="'+url(screen,id)+'">'+caption+'</a>';
@@ -219,18 +219,21 @@ function essay(a, task, review, progress) {
   const transcription=review?
     '<details class="reference"><summary>评分所用文字</summary><p class="draft">'+(answer?lines(answer):"暂未生成")+'</p></details>':
     '<details class="reference transcription"><summary>识别与校对</summary>'+
-    '<div class="import-line"><button class="button secondary" data-recognize>识别本题手写</button></div>'+
+    '<div class="import-line"><button class="button secondary" data-recognize>识别本题作答</button></div>'+
     '<label for="essay-answer" class="editor-label">校对文字 <span id="word-count">'+charCount(answer)+' / '+task.max+
     ' 字</span></label><textarea id="essay-answer" maxlength="5000" spellcheck="false" placeholder="识别结果将在这里显示">'+
     html(answer)+'</textarea><label class="ink-touch"><input type="checkbox" id="use-transcription" '+
     (a.textOverrides?.[task.id]?"checked":"")+'> 评分采用已校对文字</label>'+
-    '<p class="tiny muted">改动原笔迹后，交卷时会重新识别。</p></details>';
+    '<p class="tiny muted">更换答卷照片后，交卷时会重新识别。</p></details>';
   const reference=review?'<details class="reference" open><summary>参考作答与评分要点</summary><p>'+lines(task.model)+
     '</p><h4>评分要点</h4><p>'+html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>':"";
   return '<section class="question paper-sheet essay-sheet readable-sheet"><div class="essay-task-heading"><h2 id="question-title" tabindex="-1">第 '+
     task.id+' 题 <small>'+task.points+' 分</small></h2>'+progress+'</div><p class="stem">'+html(task.prompt)+'</p>'+
     '<p class="essay-instructions">'+html(task.instructions)+'</p>'+
-    (!review||a.inkDrafts?.[task.id]?'<section class="ink-pad" data-ink-task="'+task.id+'"><h3>'+ (review?"原始手写答卷":"方格答题纸") +'</h3></section>':"")+
+    (!review||a.photoDrafts?.[task.id]?'<section class="photo-answer" data-photo-task="'+task.id+'">'+
+      '<h3>纸质答卷照片</h3></section>':"")+
+    (a.inkDrafts?.[task.id]?'<details class="reference"><summary>查看旧笔迹</summary><section class="ink-pad" data-ink-task="'+task.id+'">'+
+      '<h3>原始手写答卷</h3></section></details>':"")+
     transcription+evaluation+reference+'</section>';
 }
 
@@ -356,33 +359,42 @@ async function render(focus=false) {
   }
   if (token!==revision) return;
   app.innerHTML=view;
+  const photos=app.querySelector("[data-photo-task]");
   const ink=app.querySelector(".ink-pad");
-  if (ink) {
+  if (photos) {
     const target=currentAttempt();
-    const number=Number(ink.dataset.inkTask);
+    const number=Number(photos.dataset.photoTask);
     const task=presentedBank.essay.tasks[number-1];
-    window.XiangInk.mount(ink,target.id+"/"+number,{
+    window.XiangPhotos.mount(photos,{
+      key:target.id+"/"+number,attemptId:target.id,
       readOnly:target.submittedAt!==null,canWrite:()=>target.submittedAt===null&&Date.now()<target.deadline,
-      pageLimit:Math.ceil(task.max/320)+1, notice:flash,saved:hasInk=>{
-        (target.inkDrafts??={})[number]=hasInk;
+      limit:Math.ceil(task.max/320)+1,hasLegacy:target.inkDrafts?.[number],hasPhotos:target.photoDrafts?.[number],notice:flash,saved:hasPhotos=>{
+        (target.photoDrafts??={})[number]=hasPhotos;
         const edits=target.inkEdits??={};
         edits[number]=(edits[number]||0)+1;
-        if (target.textOverrides) delete target.textOverrides[number];
-        const stale=target.previewTexts?.[number]===target.answers[number]&&
-          Object.hasOwn(target.previewTexts||{},number);
-        if (target.previewTexts) delete target.previewTexts[number];
-        if (stale) delete target.answers[number];
-        if (currentAttempt()?.id===target.id && target.current===number) {
+        if(target.textOverrides) delete target.textOverrides[number];
+        const stale=target.previewTexts?.[number]===target.answers[number]&&Object.hasOwn(target.previewTexts||{},number);
+        if(target.previewTexts) delete target.previewTexts[number];
+        if(stale) delete target.answers[number];
+        if(currentAttempt()?.id===target.id&&target.current===number) {
           const useText=app.querySelector("#use-transcription");
           if(useText) useText.checked=false;
-          if(stale) {
-            app.querySelector("#essay-answer").value="";
+          const editor=app.querySelector("#essay-answer");
+          if(stale&&editor) {
+            editor.value="";
             app.querySelector("#word-count").textContent="0 / "+task.max+" 字";
           }
           updateProgress(target);
         }
         save();
       }
+    });
+  }
+  if (ink) {
+    const target=currentAttempt();
+    const number=Number(ink.dataset.inkTask);
+    window.XiangInk.mount(ink,target.id+"/"+number,{
+      readOnly:true,canWrite:()=>false
     });
   }
   if (focus) {
@@ -416,7 +428,7 @@ async function removeAttempt(id) {
   const original=findAttempt(id);
   if (!original || dialog.open) return;
   if (!await confirm("删除考试记录",original.paper.title+" · "+sections[original.section].short+
-      "。确认后将从本设备删除这次考试的作答、手写笔迹和成绩。","确认删除")) return;
+      "。确认后将从本设备删除这次考试的答卷、照片和成绩。","确认删除")) return;
   const attempt=findAttempt(id);
   if (!attempt) return;
   try {
@@ -425,7 +437,10 @@ async function removeAttempt(id) {
       history[attempt.paper.id]=Math.max(history[attempt.paper.id]||0,attempt.submittedAt);
       localStorage.setItem(deletedUsageKey,JSON.stringify(history));
     }
-    if (attempt.section==="essay") await window.XiangInk.deleteAttempt(id);
+    if (attempt.section==="essay") {
+      await window.XiangPhotos.whenReady(id);
+      await window.XiangInk.deleteAttempt(id);
+    }
     const previous=attempts;
     attempts=attempts.filter(a=>a.id!==id);
     if (!save()) { attempts=previous; return; }
@@ -447,6 +462,8 @@ function showUpdate() {
   updates.innerHTML=updateReady?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
 }
 async function finish(a, bank, foreground=true) {
+  const processing=window.XiangPhotos.whenReady(a.id);
+  if (processing) await processing;
   if (a.submittedAt!==null) return;
   submit(a,bank);
   save();
@@ -484,20 +501,20 @@ async function sendGrading(endpoint, a, ink) {
     const result=await response.json().catch(()=>({}));
     if (response.ok) return result;
     throw new Error(response.status===429?"评阅请求较多，请稍后重试。":
-      result.error==="recognition_failed"?"手写文字暂未识别。可稍后重试，原笔迹已保存。":"评阅服务暂不可用，稍后可重试。");
+      result.error==="recognition_failed"?"答卷文字暂未识别，可稍后重试。答卷图片已保存。":"评阅服务暂不可用，稍后可重试。");
   } finally {clearTimeout(timeout);}
 }
 
 async function readInk(a,id) {
   const pages=await window.XiangInk.exportPages(a.id+"/"+id);
-  if (a.inkDrafts?.[id]&&!pages.length) throw new Error("本机原笔迹未读取成功，暂未评分。");
+  if ((a.inkDrafts?.[id]||a.photoDrafts?.[id])&&!pages.length) throw new Error("未能读取本机答卷图片，暂未评分。");
   return pages;
 }
 
 async function previewInk(a,button) {
   const id=a.current;
-  if (!a.inkDrafts?.[id]) return flash("请先在方格答题纸书写。");
-  if (!await confirm("识别本题手写","将本题笔迹图片发给 Cloudflare 识别成文字，你可以校对结果。","开始识别")) return;
+  if (!a.inkDrafts?.[id]&&!a.photoDrafts?.[id]) return flash("请先添加本题的答卷照片。");
+  if (!await confirm("识别本题作答","将本题答卷图片发给 Cloudflare 识别成文字，你可以校对结果。","开始识别")) return;
   const version=a.inkEdits?.[id];
   button.disabled=true;
   try {
@@ -533,9 +550,9 @@ async function offerGrade(a, manual=false) {
   try {
     const endpoint=await endpointConfig();
     const bank=await getPack(a.paper);
-    const ink=Object.fromEntries(await Promise.all(Object.entries(a.inkDrafts||{})
-      .filter(([id,hasInk])=>hasInk&&!(a.textOverrides?.[id]&&a.answers[id]?.trim()))
-      .map(async([id])=>[id,await readInk(a,id)])));
+    const ink=Object.fromEntries(await Promise.all(essayImages(a)
+      .filter(id=>!(a.textOverrides?.[id]&&a.answers[id]?.trim()))
+      .map(async id=>[id,await readInk(a,id)])));
     const data=await sendGrading(endpoint,a,ink);
     a.grade=normalizeGrade(data,bank.essay.tasks);
     a.grade.transcriptions=Object.fromEntries(Object.entries(data.transcriptions||{})
@@ -586,15 +603,21 @@ async function restore(input) {
       a.current=Math.min(a.current,itemList(bank,a.section).length);
       a.consent=false;
       a.inkDrafts={};
+      a.photoDrafts={};
       if (a.submittedAt!==null && a.section==="objective") a.grade=window.XiangExam.gradeObjective(bank,a.answers);
       if (a.submittedAt!==null && a.section==="essay") {
-        if (Object.values(a.answers).every(x=>!x.trim())) {
+        if (a.grade?.kind==="ai") {
+          try {
+            const transcriptions=a.grade.transcriptions;
+            a.grade=normalizeGrade(a.grade,bank.essay.tasks);
+            a.grade.transcriptions=Object.fromEntries(Object.entries(transcriptions||{})
+              .filter(([id,value])=>/^[1-4]$/.test(id)&&typeof value==="string"&&value.length<=5000));
+          } catch { a.grade=null; }
+        } else if (Object.values(a.answers).every(x=>!x.trim())) {
           const closed=a.submittedAt;
           a.submittedAt=null;
           submit(a,bank,closed);
-        } else {
-          try { a.grade=normalizeGrade(a.grade,bank.essay.tasks); } catch { a.grade=null; }
-        }
+        } else a.grade=null;
       }
       attempts.push(a);
       added++;
@@ -619,10 +642,11 @@ document.addEventListener("click",async event=>{
   if (button.hasAttribute("data-update") && updateReady) {
     button.disabled=true;
     try {
+      await window.XiangPhotos.whenReady(currentAttempt()?.id);
       await window.XiangInk.flushWrites();
       location.reload();
     } catch {
-      flash("笔迹保存失败，请保存本页手写图后再更新。");
+      flash("答卷暂未保存，请稍后再更新。");
       button.disabled=false;
     }
     return;
@@ -667,7 +691,7 @@ document.addEventListener("click",async event=>{
       const message=(restart?"将新建一次考试。"+(original.submittedAt===null?"原考试可在考试记录继续。":"原成绩和答卷会保留。")+
         (paper.version!==original.paper.version?"新考试使用当前发布的 V"+paper.version+" 试卷。":""):"")+
         "时长 "+sections[section].minutes+" 分钟，切到后台也会继续计时。"+
-        (isEssay?" 点击开始计时即同意在交卷后（含到时自动交卷）将本场申论文字和手写页面发给 Cloudflare 识别和评分。":"");
+        (isEssay?" 请用纸笔作答并拍照。开始计时即同意交卷后（含到时自动交卷）将答卷照片和校对文字发给 Cloudflare 识别和评分。":"");
       if (!await confirm((restart?"重新开始":"开始")+sections[section].short,message,"开始计时")) return;
       const a=makeAttempt(paper,section);
       a.consent=isEssay;
@@ -736,10 +760,11 @@ document.addEventListener("click",async event=>{
     await render();
     app.querySelector("[data-mark]")?.focus({preventScroll:true});
   } else if (button.hasAttribute("data-submit")) {
+    if (window.XiangPhotos.whenReady(a.id)) return flash("正在保存答卷照片，请稍候。");
     const missing=itemList(bank,a.section).length-totalAnswered(a);
     const isEssay=a.section==="essay";
     const message=(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+
-      (isEssay?" 联网后将答卷文字和手写页面发送给 Cloudflare，识别并评分。原笔迹和评分结果保存在本机。":" 交卷后立即判分。");
+      (isEssay?" 联网后将答卷照片及校对文字发送给 Cloudflare 识别和评分。照片与成绩保存在本机。":" 交卷后立即判分。");
     if (!await confirm("确认交卷",message,isEssay?"交卷并评分":"确认交卷")) return;
     a.consent=isEssay;
     await finish(a,bank);
