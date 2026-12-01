@@ -149,11 +149,13 @@ function openingStatus(id,label) {
   for (const el of app.querySelectorAll('[data-opening-label="'+id+'"]')) el.textContent=label;
 }
 
-async function downloadPaperBytes(response,id) {
+async function downloadPaperBytes(response,paper) {
+  const id=paper.id;
   openingStatus(id,"正在下载试卷…");
   if (!response.body?.getReader) return response.arrayBuffer();
   const reader=response.body.getReader();
-  const total=response.headers.has("Content-Encoding")?0:Number(response.headers.get("Content-Length"));
+  const total=Number.isSafeInteger(paper.encryptedBytes)&&paper.encryptedBytes>0?paper.encryptedBytes:
+    response.headers.has("Content-Encoding")?0:Number(response.headers.get("Content-Length"));
   const chunks=[];
   let received=0;
   for (;;) {
@@ -173,7 +175,7 @@ async function installEncrypted(paper) {
   const task=(async()=>{
     const response=await fetch(paper.path.replace(/\.json$/,".pack"),{cache:"no-cache"});
     if (!response.ok) throw new Error("题包下载失败，请联网重试。");
-    const ciphertext=await downloadPaperBytes(response,paper.id);
+    const ciphertext=await downloadPaperBytes(response,paper);
     openingStatus(paper.id,"正在校验试卷…");
     if (await sha256(ciphertext)!==paper.encryptedSha256) throw new Error("题包下载不完整，请检查更新后重试。");
     openingStatus(paper.id,"正在解锁试卷…");
