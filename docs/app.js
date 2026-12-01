@@ -9,6 +9,7 @@ const updates = document.querySelector("#updates");
 const attemptsKey = "xiang-exam-attempts-v1";
 const catalogKey = "xiang-exam-catalog-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
+const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const packs = new Map();
 const runningGrades = new Set();
 const tried = new Set();
@@ -117,7 +118,9 @@ const heading = (title,detail,kicker="") => '<div class="page-heading">'+(kicker
 
 function hall() {
   const resetTimes=read(usageKey,{});
-  const used=new Set(attempts.filter(a=>a.submittedAt!==null&&a.submittedAt>(resetTimes[a.paper.id]||0)).map(a=>a.paper.id));
+  const deletedUsage=read(deletedUsageKey,{});
+  const used=new Set(Object.keys(deletedUsage).filter(id=>deletedUsage[id]>(resetTimes[id]||0)));
+  for (const a of attempts) if (a.submittedAt!==null&&a.submittedAt>(resetTimes[a.paper.id]||0)) used.add(a.paper.id);
   const rows = catalog.map(p=>'<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
     '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
     '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
@@ -287,7 +290,7 @@ function historyView() {
     sections[a.section].short+' · V'+html(a.paper.version)+'</p><h3>'+html(a.paper.title)+'</h3><p class="muted">'+
     date(a.submittedAt||a.startedAt)+'</p></div><span class="state">'+(a.submittedAt===null?"进行中":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
     '</span><div class="history-actions">'+link(a.submittedAt===null?"继续考试":"查看成绩",a.submittedAt===null?"exam":"result",a.id,"button secondary")+
-    restartButton(a.id)+'</div></article>').join("");
+    restartButton(a.id)+'<button class="button delete-record" data-delete-attempt="'+html(a.id)+'">删除记录</button></div></article>').join("");
   return heading("考试记录","在此查看进度、成绩与原卷解析。")+'<div class="paper-list">'+
     (rows||'<div class="empty">还没有考试记录。<a href="#hall">前往试卷大厅</a></div>')+
     '</div><div class="backup"><button class="button secondary" data-export>导出备份</button>'+
@@ -366,6 +369,28 @@ function confirm(title, message, caption) {
     dialog.addEventListener("close",()=>resolve(dialog.returnValue==="proceed"),{once:true});
     dialog.showModal();
   });
+}
+
+async function removeAttempt(id) {
+  const original=findAttempt(id);
+  if (!original || dialog.open) return;
+  if (!await confirm("删除考试记录",original.paper.title+" · "+sections[original.section].short+
+      "。确认后将从本设备删除这次考试的作答、手写笔迹和成绩。","确认删除")) return;
+  const attempt=findAttempt(id);
+  if (!attempt) return;
+  try {
+    if (attempt.submittedAt!==null) {
+      const history=read(deletedUsageKey,{});
+      history[attempt.paper.id]=Math.max(history[attempt.paper.id]||0,attempt.submittedAt);
+      localStorage.setItem(deletedUsageKey,JSON.stringify(history));
+    }
+    if (attempt.section==="essay") await window.XiangInk.deleteAttempt(id);
+    const previous=attempts;
+    attempts=attempts.filter(a=>a.id!==id);
+    if (!save()) { attempts=previous; return; }
+    if (route().screen==="history") render();
+    flash("考试记录已删除。");
+  } catch { flash("未能完成记录和笔迹清理，请重试。"); }
 }
 
 function timer() {
@@ -553,6 +578,7 @@ document.addEventListener("click",async event=>{
     waitingWorker.postMessage("ACTIVATE_WHEN_IDLE");
     return;
   }
+  if (button.dataset.deleteAttempt) return removeAttempt(button.dataset.deleteAttempt);
   if (button.dataset.unused) {
     try {
       const resetTimes=read(usageKey,{});

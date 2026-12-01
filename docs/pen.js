@@ -68,6 +68,18 @@ async function exportPages(key) {
   });
 }
 
+async function deleteAttempt(attemptId) {
+  const prefix=attemptId+"/";
+  await Promise.allSettled([...writes].filter(([key])=>key.startsWith(prefix)).map(([,write])=>write));
+  const db=await open();
+  await new Promise((resolve,reject)=>{
+    const tx=db.transaction("draft","readwrite");
+    tx.objectStore("draft").delete(IDBKeyRange.bound(prefix,prefix+"\uffff"));
+    tx.oncomplete=resolve;
+    tx.onabort=tx.onerror=()=>reject(tx.error);
+  });
+}
+
 async function mount(details,key,options) {
   const readOnly=options.readOnly;
   const shell=document.createElement("div");
@@ -186,5 +198,5 @@ async function mount(details,key,options) {
   }
   paint();
 }
-window.XiangInk={mount,exportPages};
+window.XiangInk={mount,exportPages,deleteAttempt};
 })();

@@ -49,6 +49,8 @@ nav a[aria-current] { color:var(--green); background:var(--mint); }
 .paper-symbol { display:grid; place-items:center; width:63px; height:68px; border-radius:12px; flex:none; background:#e6ece0; color:var(--green); font-family:"Songti SC","SimSun",serif; font-weight:750; font-size:27px }
 .paper-info,.history-info { flex:1; min-width:0 }
 .history-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.delete-record { color:var(--red); background:transparent; border-color:var(--line); }
+.delete-record:hover { background:#faeeeb; }
 .paper-card h2,.history-row h3 { margin:3px 0 6px; overflow-wrap:anywhere; font-size:19px }
 .paper-usage { display:flex; flex-wrap:wrap; align-items:center; gap:0 9px; margin-top:5px; }
 .mark-unused { min-height:44px; padding:0 4px; color:var(--green); border:0; background:transparent; text-decoration:underline; }
