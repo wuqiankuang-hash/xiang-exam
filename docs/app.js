@@ -88,9 +88,7 @@ function privatePapers() {
   return Array.isArray(saved)?saved.filter(p=>validPaper(p)&&p.id.startsWith("personal-")):[];
 }
 function mergeCatalog() {
-  const merged=new Map(published.map(p=>[p.id,p]));
-  for (const p of privatePapers()) if (!merged.has(p.id)) merged.set(p.id,p);
-  catalog=[...merged.values()];
+  catalog=published.length?published:privatePapers();
 }
 mergeCatalog();
 
