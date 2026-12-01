@@ -21,6 +21,7 @@ const runningGrades = new Set();
 const tried = new Set();
 const activeRequests = new Map();
 const installing = new Map();
+const openingPapers = new Map();
 let attempts = read(attemptsKey, []);
 let published = read(catalogKey, []);
 let catalog;
@@ -120,6 +121,7 @@ async function installEntries(entries) {
     const found=await banks.match(p.path);
     if (found&&await sha256(await found.arrayBuffer())!==p.sha256) throw new Error("本机已有不同内容的同版本试卷。");
     for (const kind of ["exam","solutions"]) {
+      openingStatus(p.id,kind==="exam"?"正在校验并保存试题册…":"正在校验并保存答案解析…");
       const bytes=Uint8Array.from(atob(entry[kind].base64),c=>c.charCodeAt(0));
       if (new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-"||await sha256(bytes)!==entry[kind].sha256)
         throw new Error(p.title+" PDF 校验失败。");
@@ -140,17 +142,45 @@ function encryptedEdition(paper) {
   return published.find(p=>keyOf(p)===keyOf(paper)&&/^[a-f0-9]{64}$/.test(p.encryptedSha256));
 }
 
+function openingStatus(id,label) {
+  const opening=openingPapers.get(id);
+  if (!opening || opening.label===label) return;
+  opening.label=label;
+  for (const el of app.querySelectorAll('[data-opening-label="'+id+'"]')) el.textContent=label;
+}
+
+async function downloadPaperBytes(response,id) {
+  openingStatus(id,"正在下载试卷…");
+  if (!response.body?.getReader) return response.arrayBuffer();
+  const reader=response.body.getReader();
+  const total=response.headers.has("Content-Encoding")?0:Number(response.headers.get("Content-Length"));
+  const chunks=[];
+  let received=0;
+  for (;;) {
+    const {value,done}=await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received+=value.byteLength;
+    const amount=total>0&&received<=total?Math.floor(100*received/total)+"%":(received/1048576).toFixed(1)+" MiB";
+    openingStatus(id,"正在下载 "+amount);
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+
 async function installEncrypted(paper) {
   const version=keyOf(paper);
   if (installing.has(version)) return installing.get(version);
   const task=(async()=>{
     const response=await fetch(paper.path.replace(/\.json$/,".pack"),{cache:"no-cache"});
     if (!response.ok) throw new Error("题包下载失败，请联网重试。");
-    const ciphertext=await response.arrayBuffer();
+    const ciphertext=await downloadPaperBytes(response,paper.id);
+    openingStatus(paper.id,"正在校验试卷…");
     if (await sha256(ciphertext)!==paper.encryptedSha256) throw new Error("题包下载不完整，请检查更新后重试。");
+    openingStatus(paper.id,"正在解锁试卷…");
     const plaintext=await window.XiangKeyring.decrypt(ciphertext);
     const entry=JSON.parse(new TextDecoder().decode(plaintext));
     if (!entry.paper||keyOf(entry.paper)!==version||entry.paper.sha256!==paper.sha256) throw new Error("题包与发布的版本不一致。");
+    openingStatus(paper.id,"正在校验题目…");
     await installEntries([entry]);
   })().finally(()=>installing.delete(version));
   installing.set(version,task);
@@ -256,11 +286,13 @@ function usedPaperTimes() {
 function hall() {
   const used=usedPaperTimes();
   const rows=catalog.filter(p=>!used.has(p.id)).map(p=>{
+    const opening=openingPapers.get(p.id);
     return '<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
       '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
       '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
       '<div class="paper-usage"><span class="state unused">未使用</span></div></div>'+
-      '<button class="button primary" data-select-paper="'+p.id+'">使用此卷</button></article>';
+      '<button class="button primary" data-select-paper="'+p.id+'"'+(opening?' disabled data-opening-label="'+p.id+'"':'')+'>'+
+      (opening?html(opening.label):"使用此卷")+'</button></article>';
   }).join("");
   return '<h1 class="visually-hidden">试卷大厅</h1><div class="paper-list">'+
     (rows||'<div class="empty">'+(catalog.length?"所有试卷均已使用":"暂无试卷。可检查更新。")+'</div>')+'</div>';
@@ -275,10 +307,15 @@ function selectPaper(id,replace=false) {
     try {
       localStorage.setItem(selectedPapersKey,JSON.stringify(next));
       selectedPapers=next;
-    } catch { flash("选卷无法保存到本机。"); return; }
+    } catch {
+      if (["hall","history"].includes(route().screen)) render();
+      flash("选卷无法保存到本机。");
+      return;
+    }
   } else flash("试卷暂不可用。");
   if (replace) location.replace(url("history"));
-  else if (paper) go("history");
+  else if (paper && route().screen==="hall") go("history");
+  else if (paper && route().screen==="history") render();
 }
 
 function historyFiles(paper) {
@@ -491,7 +528,10 @@ function historyView() {
       '<footer class="history-footer">'+(retired?'':historyFiles(activePaper))+
       '<button class="button delete-record" data-delete-paper-history="'+html(id)+'">删除使用记录</button></footer></article>';
   }).join("");
-  return heading("考试记录")+'<div class="paper-list">'+(cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
+  const pending=Array.from(openingPapers.values(),({paper,label})=>
+    '<article class="paper-card"><div class="paper-info"><h2>'+html(paper.title)+'</h2><p class="muted" data-opening-label="'+paper.id+'">'+
+    html(label)+'</p></div></article>').join("");
+  return heading("考试记录")+'<div class="paper-list">'+(pending+cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
     '<div class="backup"><button class="button secondary" data-export>导出备份</button>'+
     '<button class="button secondary" data-import>恢复备份</button>'+
     '<input type="file" hidden id="backup-file" accept=".json,.txt,application/json,text/plain"></div>';
@@ -1043,14 +1083,19 @@ document.addEventListener("click",async event=>{
   if (selection) {
     const paper=findPaper(selection);
     if (paper&&encryptedEdition(paper)) {
-      button.disabled=true;
-      button.textContent="正在打开…";
-      try { await getPack(paper,true); }
+      if (openingPapers.has(selection)) return;
+      openingPapers.set(selection,{paper,label:"正在读取试卷…"});
+      render();
+      try {
+        if (!await getPack(paper,true)) throw new Error("试卷尚未就绪，请重试。");
+      }
       catch (error) {
+        openingPapers.delete(selection);
+        if (["hall","history"].includes(route().screen)) render();
         flash(error instanceof TypeError?"无法下载题包，请检查网络后重试。":error.message);
         return;
-      } finally { button.disabled=false; button.textContent="使用此卷"; }
-      if (!button.isConnected||route().screen!=="hall") return;
+      }
+      openingPapers.delete(selection);
     }
     return selectPaper(selection);
   }
