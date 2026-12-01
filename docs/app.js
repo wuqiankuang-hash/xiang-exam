@@ -9,6 +9,7 @@ const scoreInput = document.querySelector("#manual-score");
 const clearScore = document.querySelector("#clear-score");
 const notice = document.querySelector("#notice");
 const updates = document.querySelector("#updates");
+const topbar = document.querySelector(".topbar");
 const attemptsKey = "xiang-exam-attempts-v1";
 const catalogKey = "xiang-exam-catalog-v1";
 const privateCatalogKey = "xiang-exam-private-catalog-v1";
@@ -20,7 +21,6 @@ const examLayouts = new WeakMap();
 const runningGrades = new Set();
 const tried = new Set();
 const activeRequests = new Map();
-const installing = new Map();
 const openingPapers = new Map();
 let attempts = read(attemptsKey, []);
 let published = read(catalogKey, []);
@@ -102,50 +102,6 @@ async function sha256(bytes) {
   return Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
 }
 
-async function installEntries(entries) {
-  const imported=[];
-  const banks=await caches.open("xiang-exam-paper-versions");
-  const prints=await caches.open("xiang-exam-print-v1");
-  for (const entry of entries) {
-    const p=entry.paper;
-    if (!validPaper(p)||!p.id.startsWith("personal-")||!p.print||imported.some(x=>x.id===p.id)) throw new Error("题包目录有误。");
-    const raw=new TextEncoder().encode(entry.content);
-    if (await sha256(raw)!==p.sha256) throw new Error(p.title+" 题库校验失败。");
-    const bank=JSON.parse(entry.content);
-    const hasSource=q=>typeof q.source?.label==="string"&&typeof q.source?.locator==="string"&&/^https:\/\//.test(q.source?.url);
-    const ids=bank?.choiceBlanks?.flatMap(page=>page.map(row=>row[0]));
-    if (!validBank(bank)||p.objectiveCount!==120||p.essayCount!==4||bank.questions.length!==120||
-        (bank.interview?.length??0)!==(p.interviewCount??0)||
-        bank.paperFormat!=="text-pages-v1"||!bank.questions.every(q=>hasSource(q)&&Object.keys(q.options).length===4)||
-        !Array.isArray(ids)||ids.length!==120||ids.some((n,i)=>n!==i+1)||
-        !bank.modules.every(m=>typeof m.name==="string"&&Number.isInteger(m.from)&&Number.isInteger(m.to))||
-        bank.materials.length!==4||!bank.materials.every(m=>Array.isArray(m.headers)&&Array.isArray(m.rows)&&(!m.image||validImage(m.image)))||
-        !bank.essay.materials.every((m,i)=>m.id===i+1&&typeof m.text==="string")||
-        bank.essay.tasks.length!==4||!bank.essay.tasks.every((t,i)=>t.id===i+1&&hasSource(t)&&Number.isInteger(t.points)&&Number.isInteger(t.max))) throw new Error(p.title+" 题目结构有误。");
-    const found=await banks.match(p.path);
-    if (found&&await sha256(await found.arrayBuffer())!==p.sha256) throw new Error("本机已有不同内容的同版本试卷。");
-    for (const kind of ["exam","solutions"]) {
-      openingStatus(p.id,kind==="exam"?"正在校验并保存试题册…":"正在校验并保存答案解析…");
-      const bytes=Uint8Array.from(atob(entry[kind].base64),c=>c.charCodeAt(0));
-      if (new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-"||await sha256(bytes)!==entry[kind].sha256)
-        throw new Error(p.title+" PDF 校验失败。");
-      const stored=await prints.match(p.print[kind]);
-      if (stored&&await sha256(await stored.arrayBuffer())!==entry[kind].sha256) throw new Error("本机已有不同内容的同版本 PDF。");
-      if (!stored) await prints.put(p.print[kind],new Response(bytes,{headers:{"Content-Type":"application/pdf"}}));
-    }
-    if (!found) await banks.put(p.path,new Response(raw,{headers:{"Content-Type":"application/json"}}));
-    imported.push(p);
-  }
-  const byId=new Map(privatePapers().map(p=>[p.id,p]));
-  for (const p of imported) byId.set(p.id,p);
-  localStorage.setItem(privateCatalogKey,JSON.stringify([...byId.values()]));
-  mergeCatalog();
-}
-
-function encryptedEdition(paper) {
-  return published.find(p=>keyOf(p)===keyOf(paper)&&/^[a-f0-9]{64}$/.test(p.encryptedSha256));
-}
-
 function openingStatus(id,label) {
   const opening=openingPapers.get(id);
   if (!opening || opening.label===label) return;
@@ -153,13 +109,11 @@ function openingStatus(id,label) {
   for (const el of app.querySelectorAll('[data-opening-label="'+id+'"]')) el.textContent=label;
 }
 
-async function downloadPaperBytes(response,paper) {
-  const id=paper.id;
+async function downloadPaperBytes(response,id) {
   openingStatus(id,"正在下载试卷…");
   if (!response.body?.getReader) return response.arrayBuffer();
   const reader=response.body.getReader();
-  const total=Number.isSafeInteger(paper.encryptedBytes)&&paper.encryptedBytes>0?paper.encryptedBytes:
-    response.headers.has("Content-Encoding")?0:Number(response.headers.get("Content-Length"));
+  const total=response.headers.has("Content-Encoding")?0:Number(response.headers.get("Content-Length"));
   const chunks=[];
   let received=0;
   for (;;) {
@@ -173,26 +127,6 @@ async function downloadPaperBytes(response,paper) {
   return new Blob(chunks).arrayBuffer();
 }
 
-async function installEncrypted(paper) {
-  const version=keyOf(paper);
-  if (installing.has(version)) return installing.get(version);
-  const task=(async()=>{
-    const response=await fetch(paper.path.replace(/\.json$/,".pack"),{cache:"no-cache"});
-    if (!response.ok) throw new Error("题包下载失败，请联网重试。");
-    const ciphertext=await downloadPaperBytes(response,paper);
-    openingStatus(paper.id,"正在校验试卷…");
-    if (await sha256(ciphertext)!==paper.encryptedSha256) throw new Error("题包下载不完整，请检查更新后重试。");
-    openingStatus(paper.id,"正在解锁试卷…");
-    const plaintext=await window.XiangKeyring.decrypt(ciphertext);
-    const entry=JSON.parse(new TextDecoder().decode(plaintext));
-    if (!entry.paper||keyOf(entry.paper)!==version||entry.paper.sha256!==paper.sha256) throw new Error("题包与发布的版本不一致。");
-    openingStatus(paper.id,"正在校验题目…");
-    await installEntries([entry]);
-  })().finally(()=>installing.delete(version));
-  installing.set(version,task);
-  return task;
-}
-
 async function getPack(paper, download = false) {
   if (!validPaper(paper)) throw new Error("试卷版本无效");
   const key = keyOf(paper);
@@ -200,23 +134,17 @@ async function getPack(paper, download = false) {
   if (activeRequests.has(key)) return activeRequests.get(key);
   const task = (async ()=>{
     const store = await caches.open("xiang-exam-paper-versions");
-    let response = await store.match(paper.path);
-    const cached = !!response;
-    if (!response && download) {
-      const edition=encryptedEdition(paper);
-      if (edition) {
-        await installEncrypted(edition);
-        response=await store.match(paper.path);
-      } else response=await fetch(paper.path,{cache:"no-cache"});
-    }
+    const saved=await store.match(paper.path);
+    const response=saved||(download?await fetch(paper.path,{cache:"no-cache"}):null);
     if (!response) return null;
     if (!response.ok) throw new Error("试卷下载失败");
-    const raw = await response.clone().arrayBuffer();
+    const raw=saved?await response.arrayBuffer():await downloadPaperBytes(response,paper.id);
+    openingStatus(paper.id,"正在校验试卷…");
     const hash = await sha256(raw);
     if (hash!==paper.sha256) throw new Error("试卷校验未通过");
     const bank = JSON.parse(new TextDecoder().decode(raw));
     if (!validBank(bank)||(bank.interview?.length??0)!==(paper.interviewCount??0)) throw new Error("试卷内容格式有误");
-    if (!cached) await store.put(paper.path,response);
+    if (!saved) await store.put(paper.path,new Response(raw,{headers:{"Content-Type":"application/json"}}));
     packs.set(key,bank);
     return bank;
   })().finally(()=>activeRequests.delete(key));
@@ -520,7 +448,7 @@ function historyView() {
   };
   const cards=Array.from(byPaper,([id,{paper,latest}])=>{
     const activePaper=catalog.find(p=>p.id===id)||paper;
-    const retired=published.some(p=>p.personalFileOnly||p.encryptedSha256)&&!catalog.some(p=>p.id===id);
+    const retired=published.length>0&&!catalog.some(p=>p.id===id);
     const titleId="history-paper-"+html(id);
     const subjects=Object.entries(sections).map(([section,meta])=>{
       const subjectId=titleId+"-"+section;
@@ -563,6 +491,7 @@ async function render(focus=false) {
     else item.removeAttribute("aria-current");
   }
   let view, presentedBank;
+  let takingExam=false;
   try {
     if (screen==="exam" || screen==="result") {
       const attempt=findAttempt(id);
@@ -574,6 +503,7 @@ async function render(focus=false) {
       }
       presentedBank=screen==="exam"?await examLayout(attempt,bank):bank;
       view=screen==="exam"||attempt.submittedAt===null?exam(attempt,presentedBank):results(attempt,bank);
+      takingExam=attempt.submittedAt===null;
     } else if (screen==="interview") {
       const paper=findPaper(id);
       if (!paper?.interviewCount) throw new Error("这套试卷没有面试题");
@@ -586,6 +516,7 @@ async function render(focus=false) {
     view='<div class="empty">'+html(error.message)+'。 '+(screen==="interview"?'<a href="#history">返回考试记录</a>':'<a href="#hall">返回试卷大厅</a>')+'</div>';
   }
   if (token!==revision) return;
+  topbar.hidden=takingExam;
   app.innerHTML=view;
   const target=currentAttempt();
   for (const photos of app.querySelectorAll("[data-photo-task]")) {
@@ -764,7 +695,7 @@ function timer() {
   el.classList.toggle("low",rem<300);
 }
 function showUpdate() {
-  updates.hidden=!updateReady;
+  updates.hidden=!updateReady||topbar.hidden;
   updates.innerHTML=updateReady?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
 }
 async function finish(a, bank, foreground=true) {
@@ -900,15 +831,6 @@ async function pdfBlob(path,requireCache=false) {
   const store=await window.caches?.open("xiang-exam-print-v1").catch(()=>null);
   const saved=await store?.match(path);
   if (saved) return saved.blob();
-  const target=new URL(path,document.baseURI).href;
-  const edition=published.find(p=>p.encryptedSha256&&Object.values(p.print||{}).some(file=>new URL(file,document.baseURI).href===target));
-  if (edition) {
-    if (!store) throw new Error("当前设备无法保存离线 PDF。");
-    await installEncrypted(edition);
-    const installed=await store.match(path);
-    if (!installed) throw new Error("PDF 保存失败，请检查剩余空间后重试。");
-    return installed.blob();
-  }
   const response=await fetch(path);
   if (!response.ok) throw new Error("文件尚未下载。请联网后重试。");
   const blob=await response.blob();
@@ -928,7 +850,7 @@ function fallbackSave(job) {
   if (job.file.type==="application/pdf" && !job.url) {
     job.mode="download";
     fileAction.textContent="存储 PDF";
-    fileStatus.textContent="文件已从本机题包读取。";
+    fileStatus.textContent="文件已从本机读取。";
   } else if (appleTouch() && job.url) {
     fileLink.value=job.url;
     fileLink.hidden=false;
@@ -1105,7 +1027,7 @@ document.addEventListener("click",async event=>{
   }
   if (selection) {
     const paper=findPaper(selection);
-    if (paper&&encryptedEdition(paper)) {
+    if (paper) {
       if (openingPapers.has(selection)) return;
       openingPapers.set(selection,{paper,label:"正在读取试卷…"});
       render();
@@ -1115,7 +1037,7 @@ document.addEventListener("click",async event=>{
       catch (error) {
         openingPapers.delete(selection);
         if (["hall","history"].includes(route().screen)) render();
-        flash(error instanceof TypeError?"无法下载题包，请检查网络后重试。":error.message);
+        flash(error instanceof TypeError?"无法下载试卷，请检查网络后重试。":error.message);
         return;
       }
       openingPapers.delete(selection);

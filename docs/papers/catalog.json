@@ -1,1 +1,90 @@
-{"schema":1,"papers":[{"id":"personal-mock-bus","version":"1.0.0","title":"湖南省考高难度模拟卷｜现场调研与基层决策","subtitle":"县乡卷","released":"2026-12-01","notes":"国省考备考机构模拟题，限个人练习。","objectiveCount":120,"essayCount":4,"sha256":"f33d59b4605bed82a1b100a254e862f5a1e816485fa1fcbf645b7cb0a271b57a","path":"papers/personal-mock-bus.v1.0.0.json","print":{"exam":"papers/personal-mock-bus.v1.0.0.exam.pdf","solutions":"papers/personal-mock-bus.v1.0.0.solutions.pdf"},"encryptedSha256":"aa35096a8875abab32e89f7929930298fa84aad1d52448072cfeb9f6aa56d09b","encryptedBytes":4817320},{"id":"personal-mock-market","version":"1.0.0","title":"湖南省考高难度模拟卷｜乡土经验与基层应变","subtitle":"县乡卷","released":"2026-12-01","notes":"国省考备考机构模拟题，限个人练习。","objectiveCount":120,"essayCount":4,"sha256":"ee27f89cc022682f25a950446f4639a59c5292f6a0417765a5fce73b26c8565b","path":"papers/personal-mock-market.v1.0.0.json","print":{"exam":"papers/personal-mock-market.v1.0.0.exam.pdf","solutions":"papers/personal-mock-market.v1.0.0.solutions.pdf"},"encryptedSha256":"0d705e352ee92ff4edb848bffde8460bf2e5fc00b50f730d234e8ba909e6d464","encryptedBytes":5266723},{"id":"personal-mock-heritage","version":"1.0.0","title":"湖南省考高难度模拟卷｜社区生活与共同担当","subtitle":"县乡卷","released":"2026-12-01","notes":"国省考备考机构模拟题，限个人练习。","objectiveCount":120,"essayCount":4,"sha256":"204e5a11f731f1855e9c29b2072ba51b055e12de29f5e3570584d863f168a021","path":"papers/personal-mock-heritage.v1.0.0.json","print":{"exam":"papers/personal-mock-heritage.v1.0.0.exam.pdf","solutions":"papers/personal-mock-heritage.v1.0.0.solutions.pdf"},"encryptedSha256":"730c58593328c811ab1fadb4ad3edbecc7d1e348969d02a871dab086e6fe042c","encryptedBytes":3974675},{"id":"personal-mock-logistics","version":"1.0.0","title":"湖南省考高难度模拟卷｜县乡生活与实践创新","subtitle":"县乡卷","released":"2026-12-01","notes":"国省考备考机构模拟题，限个人练习。","objectiveCount":120,"essayCount":4,"sha256":"bdc0086b6bc76672fe3b7ad45d65fd3a6af292ce57f93d4cca1ac006575f794e","path":"papers/personal-mock-logistics.v1.0.0.json","print":{"exam":"papers/personal-mock-logistics.v1.0.0.exam.pdf","solutions":"papers/personal-mock-logistics.v1.0.0.solutions.pdf"},"encryptedSha256":"a5115042b91ea7b26d5d2ce91a1eb9e949dde4c96adbc9ff87c89af57e84bdd3","encryptedBytes":5364895},{"id":"personal-mock-water","version":"1.0.0","title":"湖南省考高难度模拟卷｜基层责任与协同治理","subtitle":"县乡卷","released":"2026-12-01","notes":"国省考备考机构模拟题，限个人练习。","objectiveCount":120,"essayCount":4,"sha256":"4bdcd972f48e113add1b1213adeb73e66bc1d1bdf13ba5b35e5dda8bc226a239","path":"papers/personal-mock-water.v1.0.0.json","print":{"exam":"papers/personal-mock-water.v1.0.0.exam.pdf","solutions":"papers/personal-mock-water.v1.0.0.solutions.pdf"},"encryptedSha256":"41d24f2039f3d7cc6252b78f58a87eb4ede4fd21701de16be53fb1b784653ea6","encryptedBytes":4276722}]}
+{
+  "schema": 1,
+  "papers": [
+    {
+      "id": "personal-mock-metro",
+      "version": "1.0.0",
+      "title": "湖南省考高难度模拟卷｜市直｜公共文化与传统工艺",
+      "subtitle": "省市卷",
+      "released": "2026-12-02",
+      "notes": "国省考备考机构模拟题，限个人练习。",
+      "objectiveCount": 120,
+      "essayCount": 4,
+      "interviewCount": 3,
+      "sha256": "35b36252e75cdc378bdb214b5527ed7b2c6fc1135097d2552ba0861a94a3df5d",
+      "path": "papers/personal-mock-metro.v1.0.0.json",
+      "print": {
+        "exam": "papers/personal-mock-metro.v1.0.0.exam.pdf",
+        "solutions": "papers/personal-mock-metro.v1.0.0.solutions.pdf"
+      }
+    },
+    {
+      "id": "personal-mock-service",
+      "version": "1.0.0",
+      "title": "湖南省考高难度模拟卷｜市直｜金融服务与企业周转",
+      "subtitle": "省市卷",
+      "released": "2026-12-02",
+      "notes": "国省考备考机构模拟题，限个人练习。",
+      "objectiveCount": 120,
+      "essayCount": 4,
+      "interviewCount": 3,
+      "sha256": "e19503dacf1ef2c607745b71a6e3a0b8c99efbc82aa54f12c676cdf25796ac78",
+      "path": "papers/personal-mock-service.v1.0.0.json",
+      "print": {
+        "exam": "papers/personal-mock-service.v1.0.0.exam.pdf",
+        "solutions": "papers/personal-mock-service.v1.0.0.solutions.pdf"
+      }
+    },
+    {
+      "id": "personal-mock-county",
+      "version": "1.0.0",
+      "title": "湖南省考高难度模拟卷｜县直｜县域职业指导",
+      "subtitle": "县乡卷",
+      "released": "2026-12-02",
+      "notes": "国省考备考机构模拟题，限个人练习。",
+      "objectiveCount": 120,
+      "essayCount": 4,
+      "interviewCount": 3,
+      "sha256": "a9d20c34628bb1029b0f72b4b8a849b677b66813c745cd91cb02801601bd615b",
+      "path": "papers/personal-mock-county.v1.0.0.json",
+      "print": {
+        "exam": "papers/personal-mock-county.v1.0.0.exam.pdf",
+        "solutions": "papers/personal-mock-county.v1.0.0.solutions.pdf"
+      }
+    },
+    {
+      "id": "personal-mock-industry",
+      "version": "1.0.0",
+      "title": "湖南省考高难度模拟卷｜县直｜产业技术服务",
+      "subtitle": "县乡卷",
+      "released": "2026-12-02",
+      "notes": "国省考备考机构模拟题，限个人练习。",
+      "objectiveCount": 120,
+      "essayCount": 4,
+      "interviewCount": 3,
+      "sha256": "3ec9ddb993d52956dcedaf2f6d6dca9ff9666a8244389d529fdafdc72e024612",
+      "path": "papers/personal-mock-industry.v1.0.0.json",
+      "print": {
+        "exam": "papers/personal-mock-industry.v1.0.0.exam.pdf",
+        "solutions": "papers/personal-mock-industry.v1.0.0.solutions.pdf"
+      }
+    },
+    {
+      "id": "personal-mock-town",
+      "version": "1.0.0",
+      "title": "湖南省考高难度模拟卷｜乡镇｜基层履职与资源下沉",
+      "subtitle": "县乡卷",
+      "released": "2026-12-02",
+      "notes": "国省考备考机构模拟题，限个人练习。",
+      "objectiveCount": 120,
+      "essayCount": 4,
+      "interviewCount": 3,
+      "sha256": "e47a1c652d9913add0edc25c5ce31b8724e763beb2da06421ead26a4a52a28e9",
+      "path": "papers/personal-mock-town.v1.0.0.json",
+      "print": {
+        "exam": "papers/personal-mock-town.v1.0.0.exam.pdf",
+        "solutions": "papers/personal-mock-town.v1.0.0.solutions.pdf"
+      }
+    }
+  ]
+}

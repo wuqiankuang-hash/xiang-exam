@@ -12,28 +12,15 @@
 <link rel="icon" href="./icon-192.png">
 <link rel="stylesheet" href="./styles.css">
 <link rel="stylesheet" href="./scan.css">
-<link rel="stylesheet" href="./access.css">
 <script src="./core.js" defer></script>
 <script src="./pen.js" defer></script>
 <script src="./scan.js" defer></script>
 <script src="./photos.js" defer></script>
 <script src="./paper.js" defer></script>
-<script src="./keyring.js" defer></script>
-<script src="./access.js" defer></script>
+<script src="./app.js" defer></script>
 </head>
 <body>
-<main id="access-gate" aria-labelledby="access-title">
-  <form id="access-form">
-    <span class="brand-icon" aria-hidden="true">湘</span>
-    <h1 id="access-title">湘考试卷</h1>
-    <label for="access-code">使用密码</label>
-    <input type="password" inputmode="numeric" id="access-code" autocomplete="current-password" required aria-describedby="access-message">
-    <p id="access-message" role="status" aria-live="polite"></p>
-    <button type="submit" class="button primary">解锁试卷</button>
-  </form>
-  <noscript>请启用 JavaScript 以解锁试卷。</noscript>
-</main>
-<div id="application-shell" hidden inert>
+<div id="application-shell">
 <a href="#workspace" class="skip-link">跳到内容</a>
 <header class="topbar">
   <div class="top-inner">
