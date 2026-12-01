@@ -8,6 +8,7 @@ const notice = document.querySelector("#notice");
 const updates = document.querySelector("#updates");
 const attemptsKey = "xiang-exam-attempts-v1";
 const catalogKey = "xiang-exam-catalog-v1";
+const usageKey = "xiang-exam-paper-usage-v1";
 const packs = new Map();
 const runningGrades = new Set();
 const tried = new Set();
@@ -48,6 +49,9 @@ const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
   b.essay?.tasks?.length &&
   (!b.book || ["objective","essay"].every(section=>Array.isArray(b.book[section]) &&
     b.book[section].length>0 && b.book[section].every(validImage))) &&
+  (!b.choiceBlanks || Array.isArray(b.choiceBlanks) && b.choiceBlanks.every(page=>Array.isArray(page) &&
+    page.every(a=>Array.isArray(a)&&a.length===5&&Number.isInteger(a[0])&&a[0]>=1&&a[0]<=120&&
+      a.slice(1).every(n=>typeof n==="number"&&n>=0&&n<=100)))) &&
   (!b.optionAreas || Array.isArray(b.optionAreas) && b.optionAreas.every(page=>Array.isArray(page) &&
     page.every(a=>Array.isArray(a) && a.length===6 && Number.isInteger(a[0]) && a[0]>=1 && a[0]<=120 &&
       /^[A-D]$/.test(a[1]) && a.slice(2).every(n=>typeof n==="number" && n>=0 && n<=100)))) && b.questions.every((q,i)=>q.id===i+1 && q.stem && /^[A-D]$/.test(q.answer) &&
@@ -112,17 +116,19 @@ const heading = (title,detail,kicker="") => '<div class="page-heading">'+(kicker
   "<h1>"+html(title)+"</h1>"+(detail?"<p>"+html(detail)+"</p>":"")+"</div>";
 
 function hall() {
+  const resetTimes=read(usageKey,{});
+  const used=new Set(attempts.filter(a=>a.submittedAt!==null&&a.submittedAt>(resetTimes[a.paper.id]||0)).map(a=>a.paper.id));
   const rows = catalog.map(p=>'<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
-    '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h3>'+html(p.title)+
-    '</h3><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p></div>'+
+    '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
+    '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题 · V'+html(p.version)+'</p>'+
+    '<div class="paper-usage"><span class="state'+(used.has(p.id)?'':' unused')+'">'+(used.has(p.id)?'已使用':'未使用')+'</span>'+
+    (used.has(p.id)?'<button class="text-link mark-unused" data-unused="'+p.id+'">标为未使用</button>':'')+'</div></div>'+
     link("选择此卷 →","paper",p.id)+'</article>').join("");
-  return '<section class="hero">'+heading("试卷大厅","自行选卷开考，按正式时间练完整套试卷。","2027 湖南省考")+
-    '<div class="hero-art" aria-hidden="true"><div class="orb"></div><div class="art-sheet back"></div>'+
-    '<div class="art-sheet front"><div class="paper-seal">湘</div><div class="ink wide"></div><div class="ink"></div>'+
-    '<div class="fake-grid">'+'<i></i>'.repeat(12)+'</div></div><span class="art-check">✓</span></div></section>'+
-    '<div class="section-heading"><h2>已发布试卷</h2><span>'+catalog.length+' 套</span></div><div class="paper-list">'+
+  return '<h1 class="visually-hidden">试卷大厅</h1><div class="paper-list">'+
     (rows||'<div class="empty">试卷目录暂不可用。首次使用请联网后点「检查更新」。</div>')+'</div>';
 }
+
+const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
 
 async function paperView(id) {
   const paper = catalog.find(p=>p.id===id);
@@ -133,7 +139,7 @@ async function paperView(id) {
     const ongoing=history.find(item=>item.submittedAt===null);
     const last=history.find(item=>item.submittedAt!==null);
     const text=section==="objective"?"交卷后在本机即时判分":"交卷后按评分细则 AI 估分";
-    const start=ongoing?link("继续考试","exam",ongoing.id):
+    const start=ongoing?link("继续考试","exam",ongoing.id)+restartButton(ongoing.id):
       '<button class="button primary" data-start="'+section+'" data-id="'+id+'">'+(last?"重考此科":"开始"+meta.short)+'</button>';
     return '<section class="panel section-card"><p class="label">'+meta.minutes+' 分钟</p><h2>'+meta.title+
       '</h2><p class="muted">'+text+'</p><div class="actions">'+start+(last?link("上次成绩","result",last.id,"text-link"):"")+'</div></section>';
@@ -219,7 +225,7 @@ function examBook(a, bank) {
   const total=pages+(isEssay?list.length:0);
   const position=Math.min(a.bookPage||1,total);
   const progress='<div class="paper-progress"><span id="paper-progress">'+totalAnswered(a)+' / '+list.length+
-    ' 已作答</span><span>'+(isEssay?"翻至作答页，直接在题目下用笔书写。":"直接点选原卷题目中的 A–D。")+'</span></div>';
+    ' 已作答</span><span>'+(isEssay?"翻至作答页，直接在题目下用笔书写。":(bank.choiceBlanks?"点开每题旁的括号，选择 A–D。":"直接点选原卷题目中的 A–D。"))+'</span></div>';
   const view=position<=pages?window.XiangPaper.pageView(a,bank,position):
     essay(a,list[position-pages-1],false);
   const pager=window.XiangPaper.pager(position,total);
@@ -277,11 +283,11 @@ function results(a, bank) {
 }
 
 function historyView() {
-  const rows=attempts.slice().sort((a,b)=>b.startedAt-a.startedAt).map(a=>'<article class="history-row"><div><p class="label">'+
+  const rows=attempts.slice().sort((a,b)=>b.startedAt-a.startedAt).map(a=>'<article class="history-row"><div class="history-info"><p class="label">'+
     sections[a.section].short+' · V'+html(a.paper.version)+'</p><h3>'+html(a.paper.title)+'</h3><p class="muted">'+
     date(a.submittedAt||a.startedAt)+'</p></div><span class="state">'+(a.submittedAt===null?"进行中":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
-    '</span>'+link(a.submittedAt===null?"继续考试":"查看成绩",a.submittedAt===null?"exam":"result",a.id,"button secondary")+
-    '</article>').join("");
+    '</span><div class="history-actions">'+link(a.submittedAt===null?"继续考试":"查看成绩",a.submittedAt===null?"exam":"result",a.id,"button secondary")+
+    restartButton(a.id)+'</div></article>').join("");
   return heading("考试记录","在此查看进度、成绩与原卷解析。")+'<div class="paper-list">'+
     (rows||'<div class="empty">还没有考试记录。<a href="#hall">前往试卷大厅</a></div>')+
     '</div><div class="backup"><button class="button secondary" data-export>导出备份</button>'+
@@ -383,7 +389,7 @@ async function finish(a, bank, foreground=true) {
     if (dialog.open) dialog.close("cancel");
     go("result",a.id);
     if (route().screen==="result") render();
-  }
+  } else if (route().screen==="hall") render();
   offerGrade(a);
 }
 async function expiredAttempts() {
@@ -535,7 +541,7 @@ async function restore(input) {
 document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
-  const {start,id,download,jump,material,letter,grade,bookPage,inlineId}=button.dataset;
+  const {start,id,download,restart,jump,material,letter,grade,bookPage,inlineId}=button.dataset;
   if (button.id==="refresh") {
     await updateCatalog(true);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
@@ -546,6 +552,14 @@ document.addEventListener("click",async event=>{
     reopenAfterUpdate=true;
     waitingWorker.postMessage("ACTIVATE_WHEN_IDLE");
     return;
+  }
+  if (button.dataset.unused) {
+    try {
+      const resetTimes=read(usageKey,{});
+      resetTimes[button.dataset.unused]=Date.now();
+      localStorage.setItem(usageKey,JSON.stringify(resetTimes));
+      return render();
+    } catch { return flash("使用标记保存失败。"); }
   }
   if (button.hasAttribute("data-export")) return downloadBackup();
   if (button.hasAttribute("data-import")) return app.querySelector("#backup-file").click();
@@ -560,9 +574,12 @@ document.addEventListener("click",async event=>{
     }
     return offerGrade(a,true);
   }
-  if (start || download) {
+  if (start || download || restart) {
     if (busy) return;
-    const paper=catalog.find(p=>p.id===(id||download));
+    const original=restart?findAttempt(restart):null;
+    if (restart && !original) return;
+    const section=original?.section||start;
+    const paper=catalog.find(p=>p.id===(original?.paper.id||id||download))||original?.paper;
     if (!paper) return;
     busy=true;
     button.disabled=true;
@@ -570,13 +587,15 @@ document.addEventListener("click",async event=>{
       await getPack(paper,true);
       if (download) { flash("整套试卷已下载。"); return render(); }
       await expiredAttempts();
-      const existing=otherAttempts(attempts,paper.id,start).find(a=>a.submittedAt===null);
-      if (existing) return go("exam",existing.id);
-      const isEssay=start==="essay";
-      const message="时长 "+sections[start].minutes+" 分钟，切到后台也会继续计时。"+
+      const existing=otherAttempts(attempts,paper.id,section).find(a=>a.submittedAt===null);
+      if (existing && !restart) return go("exam",existing.id);
+      const isEssay=section==="essay";
+      const message=(restart?"将新建一次考试。"+(original.submittedAt===null?"原考试可在考试记录继续。":"原成绩和答卷会保留。")+
+        (paper.version!==original.paper.version?"新考试使用当前发布的 V"+paper.version+" 试卷。":""):"")+
+        "时长 "+sections[section].minutes+" 分钟，切到后台也会继续计时。"+
         (isEssay?" 点击开始计时即同意在交卷后（含到时自动交卷）将本场申论文字和手写页面发给 Cloudflare 识别和评分。":"");
-      if (!await confirm("开始"+sections[start].short,message,"开始计时")) return;
-      const a=makeAttempt(paper,start);
+      if (!await confirm((restart?"重新开始":"开始")+sections[section].short,message,"开始计时")) return;
+      const a=makeAttempt(paper,section);
       a.consent=isEssay;
       attempts.unshift(a);
       if (!save()) { attempts.shift(); return; }
@@ -665,6 +684,14 @@ app.addEventListener("input",event=>{
 });
 app.addEventListener("change",async event=>{
   const file=event.target;
+  if (file.dataset.blankId) {
+    const a=currentAttempt(), id=Number(file.dataset.blankId);
+    if(!a||a.submittedAt!==null||a.section!=="objective") return;
+    if(Date.now()>=a.deadline) return finish(a,packs.get(keyOf(a.paper)));
+    if(/^[A-D]$/.test(file.value)) a.answers[id]=file.value; else delete a.answers[id];
+    file.closest(".choice-blank").classList.toggle("answered",!!file.value);
+    a.current=id; updateProgress(a); save(); return;
+  }
   if (file.id==="backup-file") return restore(file);
   if (file.id==="use-transcription") {
     const a=currentAttempt();
@@ -702,6 +729,7 @@ window.addEventListener("online",()=>{
   updateCatalog().then(()=>{if(route().screen==="hall") render();});
 });
 window.addEventListener("storage",event=>{
+  if (event.key===usageKey&&route().screen==="hall") render();
   if (event.key===attemptsKey && !runningGrades.size) {
     attempts=read(attemptsKey,[]);
     render();
