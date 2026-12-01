@@ -56,22 +56,12 @@ function objectiveText(attempt,bank,position,anchors,materialView) {
     (position===1?'<header class="paper-title"><h2>行政职业能力测验</h2><p>'+bank.questions.length+
       ' 题'+(review?"":"　按题干括号选择 A–D")+'</p></header>':"")+items+'</article>';
 }
-function essayText(bank,position) {
-  const groups=[[0,2],[2,4],[4,5]];
-  const [start,end]=groups[position-1];
-  const entries=bank.essay.materials.slice(start,end);
-  return '<article class="paper-sheet readable-sheet essay-material-sheet" aria-label="申论试卷第 '+position+' 页">'+
-    (position===1?'<header class="paper-title"><h2>给定资料</h2><p>阅读资料后，翻到作答页手写</p></header>':"")+
-    entries.map(m=>'<section class="book-material"><h3>资料 '+m.id+'</h3>'+
-      m.text.split("\n").map(t=>'<p>'+html(t)+'</p>').join("")+'</section>').join("")+'</article>';
-}
 function pageView(attempt,bank,position,materialView) {
   const {section}=attempt;
   const image=pages(bank,section)[position-1];
   if (!image) return "";
   const locations=section==="objective"?bank.optionAreas?.[position-1]||[]:[];
   const blanks=section==="objective" ? bank.choiceBlanks?.[position-1] || [] : [];
-  if (section==="essay" && bank.book.essay.length===3 && bank.essay.materials.length===5) return essayText(bank,position);
   if (blanks.length||locations.length) return objectiveText(attempt,bank,position,blanks.length?blanks:locations,materialView);
   return '<figure class="paper-sheet book-sheet"><img src="'+image+'" alt="原版'+
     (section==="essay"?"申论":"行测")+'试卷第 '+position+' 页"></figure>';

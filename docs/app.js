@@ -17,7 +17,6 @@ const tried = new Set();
 const activeRequests = new Map();
 let attempts = read(attemptsKey, []);
 let catalog = read(catalogKey, []);
-let materialNumber = 1;
 let revision = 0;
 let busy = false;
 let updateReady = false;
@@ -183,12 +182,13 @@ function materialView(bank, id, paper=false) {
     '</tr></thead><tbody>'+table+'</tbody></table></div>'+chart+'</aside>';
 }
 
-function essayMaterial(bank) {
-  const entry=bank.essay.materials.find(m=>m.id===materialNumber)||bank.essay.materials[0];
-  return '<aside class="panel material essay-material"><h2>给定资料</h2><div class="material-tabs">'+
+function essayMaterial(bank, selected) {
+  const entry=bank.essay.materials.find(m=>m.id===selected)||bank.essay.materials[0];
+  return '<aside class="paper-sheet material essay-material" aria-label="给定资料"><h2>给定资料</h2><div class="material-tabs">'+
     bank.essay.materials.map(m=>'<button class="number '+(m.id===entry.id?"current":"")+'" data-material="'+m.id+
       '" aria-pressed="'+(m.id===entry.id)+'" aria-label="资料 '+m.id+'">'+m.id+'</button>').join("")+
-    '</div><div class="reading"><h3>资料 '+entry.id+'</h3>'+entry.text.split("\n").map(t=>"<p>"+html(t)+"</p>").join("")+'</div></aside>';
+    '</div><div class="reading" tabindex="0" aria-label="资料 '+entry.id+' 正文"><h3>资料 '+entry.id+'</h3>'+
+    entry.text.split("\n").map(t=>"<p>"+html(t)+"</p>").join("")+'</div></aside>';
 }
 
 function choices(a, bank, q, review) {
@@ -209,7 +209,7 @@ function choices(a, bank, q, review) {
       '</dl></section>':"")+'</section>';
 }
 
-function essay(a, task, review) {
+function essay(a, task, review, progress) {
   const answer=a.grade?.transcriptions?.[task.id] || a.answers[task.id] || "";
   const grade=a.grade?.items?.find(item=>item.id===task.id);
   const evaluation=grade?'<section class="analysis"><h3>'+score(grade.score)+' / '+grade.max+' 分</h3><p>'+
@@ -227,41 +227,58 @@ function essay(a, task, review) {
     '<p class="tiny muted">改动原笔迹后，交卷时会重新识别。</p></details>';
   const reference=review?'<details class="reference" open><summary>参考作答与评分要点</summary><p>'+lines(task.model)+
     '</p><h4>评分要点</h4><p>'+html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>':"";
-  return '<section class="question paper-sheet essay-sheet readable-sheet"><h2 id="question-title" tabindex="-1">第 '+
-    task.id+' 题 <small>'+task.points+' 分</small></h2><p class="stem">'+html(task.prompt)+'</p><p class="essay-instructions">'+html(task.instructions)+'</p>'+
+  return '<section class="question paper-sheet essay-sheet readable-sheet"><div class="essay-task-heading"><h2 id="question-title" tabindex="-1">第 '+
+    task.id+' 题 <small>'+task.points+' 分</small></h2>'+progress+'</div><p class="stem">'+html(task.prompt)+'</p>'+
+    '<p class="essay-instructions">'+html(task.instructions)+'</p>'+
     (!review||a.inkDrafts?.[task.id]?'<section class="ink-pad" data-ink-task="'+task.id+'"><h3>'+ (review?"原始手写答卷":"方格答题纸") +'</h3></section>':"")+
     transcription+evaluation+reference+'</section>';
 }
 
-function examBook(a, bank) {
+function bookHeading(a) {
   const review=a.submittedAt!==null;
-  const isEssay=a.section==="essay";
-  const list=itemList(bank,a.section);
-  const pages=window.XiangPaper.pages(bank,a.section).length;
-  if (!pages) return null;
-  const total=pages+(isEssay?list.length:0);
-  const current=review?a.reviewPage||(isEssay?pages+1:1):a.bookPage||(isEssay?1:window.XiangPaper.pageForChoice(bank,a.current));
-  const position=Math.min(current,total);
-  const progress=review?"":'<div class="paper-progress"><span id="paper-progress">'+totalAnswered(a)+' / '+list.length+
-    ' 已作答</span><span>'+(isEssay?"翻到题目下方用笔书写。":"点开题干括号选择 A–D。")+'</span></div>';
-  const view=position<=pages?window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true)):
-    essay(a,list[position-pages-1],review);
-  const pager=window.XiangPaper.pager(position,total);
   const back=review?link("← 成绩","result",a.id,"back-link"):link("← 试卷","paper",a.paper.id,"back-link");
   const actions=review?"":'<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
     '<button class="button primary" data-submit>交卷</button></div>';
   return '<div class="book-heading">'+back+'<h1>'+sections[a.section].title+(review?"复盘":"")+'</h1>'+
-    actions+'</div>'+progress+pager+view+pager;
+    actions+'</div>';
+}
+
+function essayBook(a,bank) {
+  const review=a.submittedAt!==null;
+  const tasks=bank.essay.tasks;
+  const position=review?a.essayReviewTask||Math.max(1,(a.reviewPage||4)-3):a.current;
+  const task=tasks[position-1]||tasks[0];
+  const selected=a.essayMaterial||[1,3,5][(a.bookPage||1)-1]||1;
+  const progress=review?"":'<span class="essay-counter" id="paper-progress">'+totalAnswered(a)+' / '+tasks.length+' 已作答</span>';
+  const step=(target,caption)=>'<button class="button secondary" data-essay-task="'+target+'"'+
+    (target<1||target>tasks.length?" disabled":"")+'>'+caption+'</button>';
+  const pager='<div class="essay-pager" role="group" aria-label="申论题目">'+step(task.id-1,"上一题")+
+    '<span>第 '+task.id+' / '+tasks.length+' 题</span>'+step(task.id+1,"下一题")+'</div>';
+  return bookHeading(a)+'<div class="essay-spread">'+
+    '<button type="button" class="button secondary essay-material-toggle" aria-controls="essay-source" aria-expanded="false" data-show-material>展开给定资料</button>'+
+    '<div class="essay-source" id="essay-source">'+essayMaterial(bank,selected)+'</div>'+
+    '<div class="essay-work">'+essay(a,task,review,progress)+pager+'</div></div>';
+}
+
+function examBook(a, bank) {
+  const pages=window.XiangPaper.pages(bank,a.section).length;
+  if (!pages) return null;
+  const review=a.submittedAt!==null;
+  const position=Math.min(review?a.reviewPage||1:a.bookPage||window.XiangPaper.pageForChoice(bank,a.current),pages);
+  const progress=review?"":'<div class="paper-progress"><span id="paper-progress">'+totalAnswered(a)+' / '+bank.questions.length+
+    ' 已作答</span><span>点开题干括号选择 A–D。</span></div>';
+  const pager=window.XiangPaper.pager(position,pages);
+  return bookHeading(a)+progress+pager+window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true))+pager;
 }
 
 function exam(a, bank) {
+  if (a.section==="essay") return essayBook(a,bank);
   const formal=examBook(a,bank);
   if (formal) return formal;
   const list=itemList(bank,a.section);
   const question=list[a.current-1]||list[0];
   const review=a.submittedAt!==null;
-  const isEssay=a.section==="essay";
-  const material=isEssay?essayMaterial(bank):question.id>=101?materialView(bank,question.id):"";
+  const material=question.id>=101?materialView(bank,question.id):"";
   const step=(position,caption,primary,isDisabled)=>'<button class="button '+(primary?"primary":"secondary")+
     '" data-jump="'+position+'" '+(isDisabled?"disabled":"")+'>'+caption+'</button>';
   return '<div class="exam-head"><div>'+(review?link("← 成绩","result",a.id,"back-link"):
@@ -269,7 +286,7 @@ function exam(a, bank) {
     '</h1><p class="muted">'+html(a.paper.title)+' · V'+html(a.paper.version)+'</p></div><div class="exam-actions">'+
     (review?"":'<span class="timer" id="timer" role="timer">--:--:--</span><button class="button primary" data-submit>交卷</button>')+
     '</div></div>'+'<div class="exam-columns '+(material?"with-material":"")+'">'+material+
-    '<div class="exam-work">'+(isEssay?essay(a,question,review):choices(a,bank,question,review))+
+    '<div class="exam-work">'+choices(a,bank,question,review)+
     '<div class="question-controls">'+step(a.current-1,"← 上一题",false,a.current<=1)+
     (review?"":'<button class="button secondary mark" aria-pressed="'+!!a.marks[a.current]+'" data-mark>'+
       (a.marks[a.current]?"✓ 已标记":"标记复查")+'</button>')+
@@ -592,7 +609,7 @@ async function restore(input) {
 document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
-  const {start,id,download,restart,jump,material,letter,grade,bookPage}=button.dataset;
+  const {start,id,download,restart,jump,material,letter,grade,bookPage,essayTask}=button.dataset;
   if (button.id==="refresh") {
     await updateCatalog(true);
     navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
@@ -656,7 +673,6 @@ document.addEventListener("click",async event=>{
       a.consent=isEssay;
       attempts.unshift(a);
       if (!save()) { attempts.shift(); return; }
-      materialNumber=1;
       go("exam",a.id);
     } catch(error) { flash(error.message); }
     finally { busy=false; button.disabled=false; }
@@ -667,25 +683,37 @@ document.addEventListener("click",async event=>{
   const bank=packs.get(keyOf(a.paper));
   if (!bank) return;
   if (a.submittedAt===null && Date.now()>=a.deadline) return finish(a,bank);
+  if (button.hasAttribute("data-show-material")) {
+    const open=app.querySelector("#essay-source").classList.toggle("is-open");
+    button.setAttribute("aria-expanded",String(open));
+    button.textContent=open?"收起给定资料":"展开给定资料";
+    return;
+  }
+  if (essayTask && a.section==="essay") {
+    const number=Number(essayTask);
+    if (!bank.essay.tasks[number-1]) return;
+    if (a.submittedAt===null) a.current=number;
+    else a.essayReviewTask=number;
+    save();await render();window.scrollTo(0,0);
+    app.querySelector("#question-title")?.focus({preventScroll:true});
+    return;
+  }
   if (bookPage) {
     const pages=window.XiangPaper.pages(examLayouts.get(bank)||bank,a.section).length;
-    const total=pages+(a.section==="essay"?bank.essay.tasks.length:0);
     const page=Number(bookPage);
-    if (page>=1&&page<=total) {
+    if (page>=1&&page<=pages) {
       if (a.submittedAt!==null) a.reviewPage=page;
-      else {
-        a.bookPage=page;
-        if (a.section==="essay"&&page>pages) a.current=page-pages;
-      }
+      else a.bookPage=page;
       save();await render();window.scrollTo(0,0);
     }
     return;
   }
   if (button.hasAttribute("data-recognize") && a.submittedAt===null) return previewInk(a,button);
   if (material) {
-    materialNumber=+material;
-    app.querySelector(".essay-material").outerHTML=essayMaterial(bank);
-    app.querySelector('[data-material="'+materialNumber+'"]')?.focus();
+    a.essayMaterial=Number(material);
+    save();
+    app.querySelector(".essay-material").outerHTML=essayMaterial(bank,a.essayMaterial);
+    app.querySelector('[data-material="'+a.essayMaterial+'"]')?.focus({preventScroll:true});
     return;
   }
   if (jump && +jump>=1 && +jump<=itemList(bank,a.section).length) {
