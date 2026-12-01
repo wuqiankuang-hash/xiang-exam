@@ -11,6 +11,7 @@ const catalogKey = "xiang-exam-catalog-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const packs = new Map();
+const examLayouts = new WeakMap();
 const runningGrades = new Set();
 const tried = new Set();
 const activeRequests = new Map();
@@ -19,8 +20,7 @@ let catalog = read(catalogKey, []);
 let materialNumber = 1;
 let revision = 0;
 let busy = false;
-let waitingWorker;
-let reopenAfterUpdate = false;
+let updateReady = false;
 let noticeTimer;
 
 function read(key, fallback) {
@@ -43,6 +43,7 @@ const keyOf = p => p.id+"@"+p.version;
 const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
 const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
   typeof p.title==="string" && typeof p.subtitle==="string" && Number.isInteger(p.objectiveCount) && Number.isInteger(p.essayCount) && /^[a-f0-9]{64}$/.test(p.sha256) &&
+  (p.layoutFor===undefined || Array.isArray(p.layoutFor)&&p.layoutFor.every(version=>typeof version==="string"&&/^\d+\.\d+\.\d+$/.test(version))) &&
   p.path==="papers/"+p.id+".v"+p.version+".json";
 const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
@@ -98,6 +99,20 @@ async function updateCatalog(inform=false) {
   } catch {
     if (inform) flash("暂时无法刷新目录，已下载的试卷照常使用。");
   }
+}
+async function examLayout(attempt, bank) {
+  if (examLayouts.has(bank)) return examLayouts.get(bank);
+  const edition=catalog.find(p=>p.id===attempt.paper.id&&p.layoutFor?.includes(attempt.paper.version));
+  if (!edition) return bank;
+  try {
+    const layout=await getPack(edition,true);
+    if (layout.book && layout.choiceBlanks && ["questions","modules","materials","essay"].every(
+      key=>JSON.stringify(bank[key])===JSON.stringify(layout[key]))) {
+      examLayouts.set(bank,layout);
+      return layout;
+    }
+  } catch {}
+  return bank;
 }
 const url = (screen,id="") => "#"+screen+(id?"/"+encodeURIComponent(id):"");
 const go = (screen,id) => { location.hash=url(screen,id); };
@@ -226,14 +241,14 @@ function examBook(a, bank) {
   const pages=window.XiangPaper.pages(bank,a.section).length;
   if (!pages) return null;
   const total=pages+(isEssay?list.length:0);
-  const position=Math.min(a.bookPage||1,total);
+  const position=Math.min(a.bookPage||(isEssay?1:window.XiangPaper.pageForChoice(bank,a.current)),total);
   const progress='<div class="paper-progress"><span id="paper-progress">'+totalAnswered(a)+' / '+list.length+
     ' 已作答</span><span>'+(isEssay?"翻至作答页，直接在题目下用笔书写。":(bank.choiceBlanks?"点开每题旁的括号，选择 A–D。":"直接点选原卷题目中的 A–D。"))+'</span></div>';
   const view=position<=pages?window.XiangPaper.pageView(a,bank,position):
     essay(a,list[position-pages-1],false);
   const pager=window.XiangPaper.pager(position,total);
-  return '<div class="exam-head"><div>'+link("← 试卷","paper",a.paper.id,"back-link")+'<h1>'+sections[a.section].title+
-    '</h1><p class="muted">'+html(a.paper.title)+' · V'+html(a.paper.version)+'</p></div>'+
+  return '<div class="book-heading">'+link("← 试卷","paper",a.paper.id,"back-link")+'<h1>'+sections[a.section].title+
+    '</h1>'+
     '<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
     '<button class="button primary" data-submit>交卷</button></div></div>'+progress+pager+view+pager;
 }
@@ -305,7 +320,7 @@ async function render(focus=false) {
     if (item.dataset.nav===(["result","history"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
     else item.removeAttribute("aria-current");
   }
-  let view;
+  let view, presentedBank;
   try {
     if (screen==="exam" || screen==="result") {
       const attempt=findAttempt(id);
@@ -315,7 +330,8 @@ async function render(focus=false) {
         await finish(attempt,bank);
         return;
       }
-      view=screen==="exam"||attempt.submittedAt===null?exam(attempt,bank):results(attempt,bank);
+      presentedBank=attempt.submittedAt===null?await examLayout(attempt,bank):bank;
+      view=screen==="exam"||attempt.submittedAt===null?exam(attempt,presentedBank):results(attempt,bank);
     } else if (screen==="paper") view=await paperView(id);
     else if (screen==="history") view=historyView();
     else view=hall();
@@ -327,9 +343,9 @@ async function render(focus=false) {
   const ink=app.querySelector(".ink-pad");
   if (ink) {
     const target=currentAttempt();
-    const paperPages=window.XiangPaper.pages(packs.get(keyOf(target.paper)),"essay").length;
+    const paperPages=window.XiangPaper.pages(presentedBank,"essay").length;
     const number=target.submittedAt===null && target.bookPage>paperPages ? target.bookPage-paperPages : target.current;
-    const task=packs.get(keyOf(target.paper)).essay.tasks[number-1];
+    const task=presentedBank.essay.tasks[number-1];
     window.XiangInk.mount(ink,target.id+"/"+number,{
       readOnly:target.submittedAt!==null,canWrite:()=>target.submittedAt===null&&Date.now()<target.deadline,
       pageLimit:Math.ceil(task.max/320)+1, notice:flash,saved:hasInk=>{
@@ -402,9 +418,8 @@ function timer() {
   el.classList.toggle("low",rem<300);
 }
 function showUpdate() {
-  const prompt=waitingWorker && !attempts.some(a=>a.submittedAt===null && a.deadline>Date.now());
-  updates.hidden=!prompt;
-  updates.innerHTML=prompt?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
+  updates.hidden=!updateReady;
+  updates.innerHTML=updateReady?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
 }
 async function finish(a, bank, foreground=true) {
   if (a.submittedAt!==null) return;
@@ -573,9 +588,15 @@ document.addEventListener("click",async event=>{
     if (["hall","paper"].includes(route().screen)) render();
     return;
   }
-  if (button.hasAttribute("data-update") && waitingWorker) {
-    reopenAfterUpdate=true;
-    waitingWorker.postMessage("ACTIVATE_WHEN_IDLE");
+  if (button.hasAttribute("data-update") && updateReady) {
+    button.disabled=true;
+    try {
+      await window.XiangInk.flushWrites();
+      location.reload();
+    } catch {
+      flash("笔迹保存失败，请保存本页手写图后再更新。");
+      button.disabled=false;
+    }
     return;
   }
   if (button.dataset.deleteAttempt) return removeAttempt(button.dataset.deleteAttempt);
@@ -637,7 +658,7 @@ document.addEventListener("click",async event=>{
   if (!bank) return;
   if (a.submittedAt===null && Date.now()>=a.deadline) return finish(a,bank);
   if (bookPage && a.submittedAt===null) {
-    const pages=window.XiangPaper.pages(bank,a.section).length;
+    const pages=window.XiangPaper.pages(examLayouts.get(bank)||bank,a.section).length;
     const total=pages+(a.section==="essay"?bank.essay.tasks.length:0);
     const page=Number(bookPage);
     if (page>=1&&page<=total) {
@@ -764,19 +785,24 @@ window.addEventListener("storage",event=>{
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){timer();expiredAttempts();}});
 
 async function init() {
-  if (catalog.length) render(); else await updateCatalog();
+  const activePaper=currentAttempt()?.paper;
+  const missingLayout=activePaper && !catalog.some(p=>p.id===activePaper.id &&
+    (p.version===activePaper.version && p.layoutFor!==undefined || p.layoutFor?.includes(activePaper.version)));
+  const refreshNow=!catalog.length || missingLayout&&navigator.onLine;
+  if (refreshNow) await updateCatalog();
   await expiredAttempts();
   await render();
-  updateCatalog().then(()=>{if(route().screen==="hall") render();});
+  if (!refreshNow) updateCatalog().then(()=>{if(route().screen==="hall") render();});
   attempts.forEach(a=>offerGrade(a));
   setInterval(()=>{timer();expiredAttempts();},1000);
   if (!("serviceWorker" in navigator)) return;
   try {
-    const reg=await navigator.serviceWorker.register("./sw.js");
-    const sync=()=>{waitingWorker=reg.waiting;showUpdate();};
-    sync();
-    reg.addEventListener("updatefound",()=>reg.installing?.addEventListener("statechange",sync));
-    navigator.serviceWorker.addEventListener("controllerchange",()=>{if(reopenAfterUpdate) location.reload();});
+    let controlled=!!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{
+      if (controlled) { updateReady=true; showUpdate(); }
+      controlled=true;
+    });
+    await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});
   } catch {}
 }
 init();

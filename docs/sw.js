@@ -1,4 +1,4 @@
-const CACHE = "xiang-exam-shell-v6";
+const CACHE = "xiang-exam-shell-v7";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SHELL = [
   ENTRY, "./styles.css", "./core.js", "./pen.js", "./paper.js", "./app.js", "./manifest.webmanifest",
@@ -6,11 +6,9 @@ const SHELL = [
 ];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" })))));
-});
-
-self.addEventListener("message", event => {
-  if (event.data === "ACTIVATE_WHEN_IDLE") self.skipWaiting();
+  event.waitUntil(caches.open(CACHE)
+    .then(cache => cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" }))))
+    .then(()=>self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {

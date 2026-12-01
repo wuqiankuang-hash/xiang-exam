@@ -3,6 +3,12 @@
 function pages(bank, section) {
   return bank.book?.[section]||[];
 }
+function pageForChoice(bank,id) {
+  if (id<=1) return 1;
+  const anchors=bank.choiceBlanks||bank.optionAreas||[];
+  const index=anchors.findIndex(page=>page.some(([question])=>question===id));
+  return index<0?1:index+1;
+}
 function pager(position,total) {
   return '<div class="book-pager"><button class="button secondary" data-book-page="'+(position-1)+'" '+
     (position<=1?"disabled":"")+'>上一页</button><span>试卷 '+position+' / '+total+' 页</span>'+
@@ -32,5 +38,5 @@ function pageView(attempt,bank,position) {
   return '<figure class="paper-sheet book-sheet"><img src="'+image+'" alt="原版'+
     (section==="essay"?"申论":"行测")+'试卷第 '+position+' 页">'+controls+dropdowns+'</figure>';
 }
-window.XiangPaper={pages,pager,pageView};
+window.XiangPaper={pages,pageForChoice,pager,pageView};
 })();

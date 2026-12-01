@@ -198,5 +198,6 @@ async function mount(details,key,options) {
   }
   paint();
 }
-window.XiangInk={mount,exportPages,deleteAttempt};
+const flushWrites = () => Promise.all(writes.values());
+window.XiangInk={mount,exportPages,deleteAttempt,flushWrites};
 })();
