@@ -758,6 +758,9 @@ async function sendGrading(endpoint, a, ink) {
       body:JSON.stringify({paperId:a.paper.id,version:a.paper.version,answers:a.answers,ink})});
     const result=await response.json().catch(()=>({}));
     if (response.ok) return result;
+    if (result.error==="grading_quota_exhausted") {
+      throw new Error("今日 AI 评阅额度已用完，答卷已保存，可稍后重试。");
+    }
     throw new Error(response.status===429?"评阅请求较多，请稍后重试。":
       result.error==="recognition_failed"?"答卷文字暂未识别，可稍后重试。答卷图片已保存。":"评阅服务暂不可用，稍后可重试。");
   } finally {clearTimeout(timeout);}
