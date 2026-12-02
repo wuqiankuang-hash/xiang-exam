@@ -58,6 +58,9 @@ function examDuration(attempt) {
 const keyOf = p => p.id+"@"+p.version;
 const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
 const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
+  (p.setNumber===undefined || Number.isSafeInteger(p.setNumber) && p.setNumber>0) &&
+  (p.numberedPrint===undefined || p.numberedPrint && ["exam","solutions"].every(kind=>
+    p.numberedPrint[kind]==="papers/"+p.id+".v"+p.version+".numbered."+kind+".pdf")) &&
   typeof p.title==="string" && typeof p.subtitle==="string" && Number.isInteger(p.objectiveCount) && Number.isInteger(p.essayCount) && /^[a-f0-9]{64}$/.test(p.sha256) &&
   (p.interviewCount===undefined || Number.isInteger(p.interviewCount)&&p.interviewCount>=0) &&
   (p.layoutFor===undefined || Array.isArray(p.layoutFor)&&p.layoutFor.every(version=>typeof version==="string"&&/^\d+\.\d+\.\d+$/.test(version))) &&
@@ -159,6 +162,8 @@ async function updateCatalog(inform=false) {
     const value = await response.json();
     if (value.schema!==1 || !Array.isArray(value.papers) || !value.papers.every(validPaper) ||
       new Set(value.papers.map(p=>p.id)).size!==value.papers.length) throw new Error();
+    const numbers=value.papers.map(p=>p.setNumber).filter(n=>n!==undefined);
+    if (new Set(numbers).size!==numbers.length) throw new Error();
     const changed=JSON.stringify(published)!==JSON.stringify(value.papers);
     published=value.papers;
     mergeCatalog();
@@ -196,6 +201,13 @@ const findAttempt = id => attempts.find(item=>item.id===id);
 const findPaper = id => catalog.find(p=>p.id===id)||selectedPapers.find(p=>p.id===id)||
   attempts.find(a=>a.paper.id===id)?.paper;
 const paperTitle = paper => catalog.find(p=>p.id===paper.id)?.title ?? paper.title;
+// The first published edition predates setNumber and may still be cached offline.
+const firstEdition = ["metro","service","county","industry","town"].map(key=>"personal-mock-"+key);
+function setLabel(paper) {
+  const number=catalog.find(p=>p.id===paper.id)?.setNumber ?? paper.setNumber ?? (firstEdition.indexOf(paper.id)+1);
+  return number ? "第 "+number+" 套" : "历史试卷";
+}
+const numberedTitle = paper => setLabel(paper)+" · "+paperTitle(paper);
 const currentAttempt = () => route().screen==="exam" ? findAttempt(route().id) : null;
 const answeredIds = attempt => new Set([
   ...Object.entries(attempt.answers).filter(([,text])=>text.trim()).map(([id])=>id),
@@ -219,9 +231,10 @@ function usedPaperTimes() {
 
 function hall() {
   const used=usedPaperTimes();
-  const rows=catalog.filter(p=>!used.has(p.id)).map(p=>{
+  const available=catalog.filter(p=>!used.has(p.id));
+  const rows=available.map(p=>{
     const opening=openingPapers.get(p.id);
-    return '<article class="paper-card"><div class="paper-symbol" aria-hidden="true">卷</div>'+
+    return '<article class="paper-card"><div class="paper-symbol">'+setLabel(p)+'</div>'+
       '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
       '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题'+
       (p.interviewCount?' · 面试 '+p.interviewCount+' 题':'')+' · V'+html(p.version)+'</p>'+
@@ -229,7 +242,7 @@ function hall() {
       '<button class="button primary" data-select-paper="'+p.id+'"'+(opening?' disabled data-opening-label="'+p.id+'"':'')+'>'+
       (opening?html(opening.label):"使用此卷")+'</button></article>';
   }).join("");
-  return '<h1 class="visually-hidden">试卷大厅</h1><div class="paper-list">'+
+  return '<h1 class="visually-hidden">试卷大厅</h1><p class="paper-count">共 '+catalog.length+' 套 · 未使用 '+available.length+' 套</p><div class="paper-list">'+
     (rows||'<div class="empty">'+(catalog.length?"所有试卷均已使用":"暂无试卷。可检查更新。")+'</div>')+'</div>';
 }
 
@@ -254,10 +267,11 @@ function selectPaper(id,replace=false) {
 }
 
 function historyFiles(paper) {
+  const print=paper.numberedPrint??paper.print;
   return '<details class="history-files"><summary>试卷文件</summary><div class="history-actions">'+
     '<button class="button secondary" data-download="'+html(paper.id)+'">下载整卷供离线使用</button>'+
-    (paper.print?'<a class="button secondary" data-print href="./'+html(paper.print.exam)+'" download="'+html(paper.title)+'-试题册.pdf">下载试题册 PDF</a>'+
-      '<a class="button secondary" data-print href="./'+html(paper.print.solutions)+'" download="'+html(paper.title)+'-答案解析.pdf">下载答案解析 PDF</a>':"")+
+    (print?'<a class="button secondary" data-print href="./'+html(print.exam)+'" download="'+html(numberedTitle(paper))+'-试题册.pdf">下载试题册 PDF</a>'+
+      '<a class="button secondary" data-print href="./'+html(print.solutions)+'" download="'+html(numberedTitle(paper))+'-答案解析.pdf">下载答案解析 PDF</a>':"")+
     '</div></details>';
 }
 
@@ -265,7 +279,7 @@ function interviewView(paper,questions) {
   const body=questions.map(q=>'<section class="essay-question"><h2>第 '+q.id+' 题</h2><p class="stem">'+lines(q.prompt)+'</p>'+
     '<details class="reference"><summary>参考解析</summary><h3>'+html(q.type)+'</h3><p>'+lines(q.analysis)+'</p>'+
     '<h3>作答提示</h3><p>'+lines(q.tips)+'</p>'+window.XiangPaper.sourceLine(q)+'</details></section>').join("");
-  return link("← 考试记录","history","","text-link")+heading("面试",paper.title)+
+  return link("← 考试记录","history","","text-link")+heading("面试",numberedTitle(paper))+
     '<article class="paper-sheet readable-sheet" aria-label="面试题本">'+body+'</article>';
 }
 
@@ -338,7 +352,7 @@ function bookHeading(a) {
   const back=review?link("← 成绩","result",a.id,"back-link"):link("← 试卷","paper",a.paper.id,"back-link");
   const actions=review?"":'<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
     '<button class="button primary" data-submit>交卷</button></div>';
-  return '<div class="book-heading">'+back+'<h1>'+sections[a.section].title+(review?"复盘":"")+'</h1>'+
+  return '<div class="book-heading">'+back+'<h1>'+sections[a.section].title+(review?"复盘":"")+'</h1><span class="set-label">'+setLabel(a.paper)+'</span>'+
     actions+'</div>';
 }
 
@@ -383,7 +397,7 @@ function exam(a, bank) {
     '" data-jump="'+position+'" '+(isDisabled?"disabled":"")+'>'+caption+'</button>';
   return '<div class="exam-head"><div>'+(review?link("← 成绩","result",a.id,"back-link"):
     link("← 试卷","paper",a.paper.id,"back-link"))+'<h1>'+(review?"原卷复盘":sections[a.section].title)+
-    '</h1><p class="muted">'+html(paperTitle(a.paper))+' · V'+html(a.paper.version)+'</p></div><div class="exam-actions">'+
+    '</h1><p class="muted">'+html(numberedTitle(a.paper))+' · V'+html(a.paper.version)+'</p></div><div class="exam-actions">'+
     (review?"":'<span class="timer" id="timer" role="timer">--:--:--</span><button class="button primary" data-submit>交卷</button>')+
     '</div></div>'+'<div class="exam-columns '+(material?"with-material":"")+'">'+material+
     '<div class="exam-work">'+choices(a,bank,question,review)+
@@ -418,7 +432,7 @@ function results(a, bank) {
   const duration=examDuration(a);
   const submitted=(a.manualOnly?"录入于 ":"已交卷 · ")+date(a.submittedAt)+(duration?" · "+duration:"");
   return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
-    paperTitle(a.paper)+" · V"+a.paper.version,submitted)+
+    numberedTitle(a.paper)+" · V"+a.paper.version,submitted)+
     '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
     mainScore+(manual||a.grade?' <small>/ 100</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
     '<div class="result-actions"><button class="button white" data-manual-result="'+html(a.id)+'">'+
@@ -466,7 +480,7 @@ function historyView() {
         (attempt?'<div class="history-record">'+record(attempt)+actions+'</div>':actions)+'</section>';
     }).join("");
     return '<article class="history-paper" aria-labelledby="'+titleId+'">'+
-      '<header class="history-paper-title"><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2></header>'+
+      '<header class="history-paper-title"><span class="set-label">'+setLabel(activePaper)+'</span><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2></header>'+
       '<div class="history-subjects">'+subjects+(activePaper.interviewCount&&!retired?
         '<section class="history-subject" data-section="interview"><h3>面试</h3><div class="history-actions">'+
         link("打开面试题本","interview",id,"button secondary")+'</div></section>':'')+'</div>'+
@@ -474,9 +488,12 @@ function historyView() {
       '<button class="button delete-record" data-delete-paper-history="'+html(id)+'">删除使用记录</button></footer></article>';
   }).join("");
   const pending=Array.from(openingPapers.values(),({paper,label})=>
-    '<article class="paper-card"><div class="paper-info"><h2>'+html(paper.title)+'</h2><p class="muted" data-opening-label="'+paper.id+'">'+
+    '<article class="paper-card"><div class="paper-symbol">'+setLabel(paper)+'</div><div class="paper-info"><h2>'+html(paper.title)+'</h2><p class="muted" data-opening-label="'+paper.id+'">'+
     html(label)+'</p></div></article>').join("");
-  return heading("考试记录")+'<div class="paper-list">'+(pending+cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
+  const activeRecords=catalog.filter(p=>byPaper.has(p.id)).length;
+  const archived=byPaper.size-activeRecords;
+  return heading("考试记录")+'<p class="paper-count">共 '+catalog.length+' 套 · 已有记录 '+activeRecords+' 套'+
+    (archived?' · 历史试卷 '+archived+' 套':'')+'</p><div class="paper-list">'+(pending+cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
     '<div class="backup"><button class="button secondary" data-export>导出备份</button>'+
     '<button class="button secondary" data-import>恢复备份</button>'+
     '<input type="file" hidden id="backup-file" accept=".json,.txt,application/json,text/plain"></div>';
@@ -587,7 +604,7 @@ function openScoreEntry(paper,section,attempt) {
   if (!paper||!Object.hasOwn(sections,section)||scoreDialog.open) return;
   scoreEntry={paper,section,attempt};
   document.querySelector("#score-entry-title").textContent="录入"+sections[section].short+"成绩";
-  document.querySelector("#score-entry-paper").textContent=paperTitle(paper);
+  document.querySelector("#score-entry-paper").textContent=numberedTitle(paper);
   scoreInput.value=attempt&&hasManualScore(attempt)?String(attempt.manualScore):"";
   clearScore.hidden=!attempt||!hasManualScore(attempt)||attempt.manualOnly;
   scoreDialog.showModal();
@@ -1076,7 +1093,8 @@ document.addEventListener("click",async event=>{
     try {
       await getPack(paper,true);
       if (download) {
-        if (paper.print) await Promise.all(Object.values(paper.print).map(path=>pdfBlob(path,true)));
+        const print=paper.numberedPrint??paper.print;
+        if (print) await Promise.all(Object.values(print).map(path=>pdfBlob(path,true)));
         flash("整套试卷已下载。");
         return;
       }

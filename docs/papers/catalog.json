@@ -16,6 +16,11 @@
       "print": {
         "exam": "papers/personal-mock-metro.v1.0.0.exam.pdf",
         "solutions": "papers/personal-mock-metro.v1.0.0.solutions.pdf"
+      },
+      "setNumber": 1,
+      "numberedPrint": {
+        "exam": "papers/personal-mock-metro.v1.0.0.numbered.exam.pdf",
+        "solutions": "papers/personal-mock-metro.v1.0.0.numbered.solutions.pdf"
       }
     },
     {
@@ -33,6 +38,11 @@
       "print": {
         "exam": "papers/personal-mock-service.v1.0.0.exam.pdf",
         "solutions": "papers/personal-mock-service.v1.0.0.solutions.pdf"
+      },
+      "setNumber": 2,
+      "numberedPrint": {
+        "exam": "papers/personal-mock-service.v1.0.0.numbered.exam.pdf",
+        "solutions": "papers/personal-mock-service.v1.0.0.numbered.solutions.pdf"
       }
     },
     {
@@ -50,6 +60,11 @@
       "print": {
         "exam": "papers/personal-mock-county.v1.0.0.exam.pdf",
         "solutions": "papers/personal-mock-county.v1.0.0.solutions.pdf"
+      },
+      "setNumber": 3,
+      "numberedPrint": {
+        "exam": "papers/personal-mock-county.v1.0.0.numbered.exam.pdf",
+        "solutions": "papers/personal-mock-county.v1.0.0.numbered.solutions.pdf"
       }
     },
     {
@@ -67,6 +82,11 @@
       "print": {
         "exam": "papers/personal-mock-industry.v1.0.0.exam.pdf",
         "solutions": "papers/personal-mock-industry.v1.0.0.solutions.pdf"
+      },
+      "setNumber": 4,
+      "numberedPrint": {
+        "exam": "papers/personal-mock-industry.v1.0.0.numbered.exam.pdf",
+        "solutions": "papers/personal-mock-industry.v1.0.0.numbered.solutions.pdf"
       }
     },
     {
@@ -84,6 +104,11 @@
       "print": {
         "exam": "papers/personal-mock-town.v1.0.0.exam.pdf",
         "solutions": "papers/personal-mock-town.v1.0.0.solutions.pdf"
+      },
+      "setNumber": 5,
+      "numberedPrint": {
+        "exam": "papers/personal-mock-town.v1.0.0.numbered.exam.pdf",
+        "solutions": "papers/personal-mock-town.v1.0.0.numbered.solutions.pdf"
       }
     }
   ]
