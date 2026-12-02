@@ -14,7 +14,7 @@ const notice = document.querySelector("#notice");
 const updates = document.querySelector("#updates");
 const topbar = document.querySelector(".topbar");
 const attemptsKey = "xiang-exam-attempts-v1";
-const catalogKey = "xiang-exam-catalog-v1";
+const catalogKey = "xiang-exam-catalog-v2";
 const privateCatalogKey = "xiang-exam-private-catalog-v1";
 const selectedPapersKey = "xiang-exam-selected-papers-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
@@ -99,7 +99,7 @@ function privatePapers() {
   return Array.isArray(saved)?saved.filter(p=>validPaper(p)&&p.id.startsWith("personal-")):[];
 }
 function mergeCatalog() {
-  catalog=published.length?published:privatePapers();
+  catalog=published;
 }
 mergeCatalog();
 
@@ -485,7 +485,7 @@ function historyView() {
   };
   const cards=Array.from(byPaper,([id,{paper,latest}])=>{
     const activePaper=catalog.find(p=>p.id===id)||paper;
-    const retired=published.length>0&&!catalog.some(p=>p.id===id);
+    const retired=!catalog.some(p=>p.id===id);
     const titleId="history-paper-"+html(id);
     const subjects=Object.entries(sections).map(([section,meta])=>{
       const subjectId=titleId+"-"+section;
