@@ -79,7 +79,7 @@ const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const validInterview = questions => questions===undefined || Array.isArray(questions) &&
   questions.every((q,i)=>q?.id===i+1 && [q.type,q.prompt,q.analysis,q.tips,q.source?.label,q.source?.locator]
     .every(value=>typeof value==="string"&&value.trim()) && /^https:\/\//.test(q.source?.url));
-const validBank = b => b && Array.isArray(b.questions) && b.questions.length &&
+const validBank = (b,p) => b && Array.isArray(b.questions) && (b.questions.length || p.printed===true) &&
   validInterview(b.interview) &&
   Array.isArray(b.modules) && Array.isArray(b.materials) && Array.isArray(b.essay?.materials) &&
   b.essay?.tasks?.length &&
@@ -149,7 +149,7 @@ async function getPack(paper, download = false) {
     const hash = await sha256(raw);
     if (hash!==paper.sha256) throw new Error("试卷校验未通过");
     const bank = JSON.parse(new TextDecoder().decode(raw));
-    if (!validBank(bank)||(bank.interview?.length??0)!==(paper.interviewCount??0)) throw new Error("试卷内容格式有误");
+    if (!validBank(bank,paper)||(bank.interview?.length??0)!==(paper.interviewCount??0)) throw new Error("试卷内容格式有误");
     if (!saved) await store.put(paper.path,new Response(raw,{headers:{"Content-Type":"application/json"}}));
     packs.set(key,bank);
     return bank;
@@ -256,25 +256,16 @@ function hall() {
       '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
       '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题'+
       (p.interviewCount?' · 面试 '+p.interviewCount+' 题':'')+' · V'+html(p.version)+'</p>'+
-      forecastInfo(p)+'<div class="paper-usage"><span class="state unused">未使用</span></div></div>'+
+      forecastInfo(p)+'<div class="paper-usage"><span class="state unused">未使用</span>'+(p.printed?'<span class="state">已打印</span>':"")+'</div></div>'+
       '<button class="button primary" data-select-paper="'+p.id+'"'+(opening?' disabled data-opening-label="'+p.id+'"':'')+'>'+
-      (opening?html(opening.label):"使用此卷")+'</button></article>';
+      (opening?html(opening.label):"使用此卷")+'</button>'+printedPdf(p)+'</article>';
   }).join("");
-  const printed = `<article class='paper-card'><div class='paper-symbol'>第01套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 省市卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第01套_省市卷.pdf' href='./printed/01.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第02套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第02套_县乡卷.pdf' href='./printed/02.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第03套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第03套_县乡卷.pdf' href='./printed/03.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第04套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 省市卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第04套_省市卷.pdf' href='./printed/04.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第05套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 省市卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第05套_省市卷.pdf' href='./printed/05.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第06套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 省市卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第06套_省市卷.pdf' href='./printed/06.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第07套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第07套_县乡卷.pdf' href='./printed/07.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第08套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第08套_县乡卷.pdf' href='./printed/08.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第09套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第09套_县乡卷.pdf' href='./printed/09.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第10套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第10套_县乡卷.pdf' href='./printed/10.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第11套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 行政执法卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第11套_行政执法卷.pdf' href='./printed/11.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第12套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 行政执法卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第12套_行政执法卷.pdf' href='./printed/12.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第13套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 行政执法卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第13套_行政执法卷.pdf' href='./printed/13.pdf'>打开试卷 PDF</a></article>
-<article class='paper-card'><div class='paper-symbol'>第14套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 行政执法卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第14套_行政执法卷.pdf' href='./printed/14.pdf'>打开试卷 PDF</a></article>`;
-  return '<h1 class="visually-hidden">试卷大厅</h1><p class="paper-count">共 '+(catalog.length+14)+' 套 · 已打印 14 套</p><div class="paper-list">'+rows+printed+'</div>';
+  return '<h1 class="visually-hidden">试卷大厅</h1><p class="paper-count">共 '+catalog.length+' 套 · 已打印 '+catalog.filter(p=>p.printed).length+' 套</p><div class="paper-list">'+rows+'</div>';
+}
+
+function printedPdf(p) {
+  if (!p.printed || !/^printed-\d{2}$/.test(p.id)) return "";
+  return '<a class="button secondary" data-print href="./printed/'+p.id.slice(-2)+'.pdf" download="'+html(numberedTitle(p))+'-试卷与解析.pdf">试卷与解析 PDF</a>';
 }
 
 const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
@@ -301,7 +292,7 @@ function historyFiles(paper) {
   const print=paper.numberedPrint??paper.print;
   return '<details class="history-files"><summary>试卷文件</summary><div class="history-actions">'+
     '<button class="button secondary" data-download="'+html(paper.id)+'">下载整卷供离线使用</button>'+
-    (print?'<a class="button secondary" data-print href="./'+html(print.exam)+'" download="'+html(numberedTitle(paper))+'-试题册.pdf">下载试题册 PDF</a>'+
+    printedPdf(paper)+(print?'<a class="button secondary" data-print href="./'+html(print.exam)+'" download="'+html(numberedTitle(paper))+'-试题册.pdf">下载试题册 PDF</a>'+
       '<a class="button secondary" data-print href="./'+html(print.solutions)+'" download="'+html(numberedTitle(paper))+'-答案解析.pdf">下载答案解析 PDF</a>':"")+
     '</div></details>';
 }
@@ -356,8 +347,8 @@ function essay(a, task, review) {
   const id=task.id;
   const answer=a.grade?.transcriptions?.[task.id] || a.answers[task.id] || "";
   const grade=a.grade?.items?.find(item=>item.id===task.id);
-  const evaluation=grade?'<section class="analysis"><h3>'+score(grade.score)+' / '+grade.max+' 分</h3><p>'+
-    html(grade.feedback)+'</p>'+grade.criteria.map(item=>'<div class="rubric"><strong>'+html(item.label)+' · '+
+  const evaluation=grade?'<section class="analysis"><h3>'+score(grade.score)+' / '+grade.max+' 分</h3><h4>修改建议</h4><p>'+
+    lines(grade.feedback)+'</p><h4>逐项得分依据与不足</h4>'+grade.criteria.map(item=>'<div class="rubric"><strong>'+html(item.label)+' · '+
     score(item.score)+' / '+item.max+'</strong><p>'+html(item.reason)+'</p>'+
     (item.evidence?'<blockquote>'+html(item.evidence)+'</blockquote>':"")+'</div>').join("")+'</section>':"";
   const transcription=review?
@@ -370,7 +361,7 @@ function essay(a, task, review) {
     (a.textOverrides?.[task.id]?"checked":"")+'> 评分采用已校对文字</label>'+
     '<p class="tiny muted">更换答卷扫描件后，交卷时会重新识别。</p></details>';
   const reference=review?'<details class="reference" open><summary>参考作答与评分要点</summary><p>'+lines(task.model)+
-    '</p><h4>评分要点</h4><p>'+html(task.grading)+'</p><h4>作答方法</h4><p>'+html(task.tips)+'</p></details>':"";
+    '</p><h4>评分要点</h4><p>'+html(task.grading)+'</p>'+(task.tips?'<h4>作答方法</h4><p>'+html(task.tips)+'</p>':'')+'</details>':"";
   return '<section class="essay-question" data-essay-question="'+id+'" aria-labelledby="essay-question-'+id+'">'+
     '<h3 id="essay-question-'+id+'">第 '+id+' 题 <small>'+task.points+' 分</small></h3><p class="stem">'+html(task.prompt)+'</p>'+
     '<p class="essay-instructions">'+html(task.instructions)+'</p>'+window.XiangPaper.sourceLine(task)+
@@ -463,16 +454,17 @@ function results(a, bank) {
   }
   const autoCaption=a.grade?(isEssay?"按试卷给定评分细则评阅":
     "答对 "+a.grade.correct+" 题 · 已答 "+a.grade.answered+" / "+bank.questions.length+" 题"):"";
-  const note=manual&&a.grade?"系统评分 "+score(a.grade.score)+" / 100 分"+(autoCaption?" · "+autoCaption:""):autoCaption;
+  const maximum=isEssay?(a.paper.essayMax??100):100;
+  const note=manual&&a.grade?"系统评分 "+score(a.grade.score)+" / "+maximum+" 分"+(autoCaption?" · "+autoCaption:""):autoCaption;
   const mainScore=manual?printManualScore(a.manualScore):a.grade?score(a.grade.score):"待评分";
   const duration=examDuration(a);
   const submitted=(a.manualOnly?"录入于 ":"已交卷 · ")+date(a.submittedAt)+(duration?" · "+duration:"");
   return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
     numberedTitle(a.paper)+" · V"+a.paper.version,submitted)+
     '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
-    mainScore+(manual||a.grade?' <small>/ 100</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
+    mainScore+(manual||a.grade?' <small>/ '+maximum+'</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
     '<div class="result-actions"><button class="button white" data-manual-result="'+html(a.id)+'">'+
-    (manual?"修改手动成绩":"录入成绩")+'</button>'+link("查看原卷与解析 →","exam",a.id,"button white")+'</div></section>'+detail;
+    (manual?"修改手动成绩":"录入成绩")+'</button>'+(a.paper.printed&&!isEssay?printedPdf(a.paper):link(isEssay&&a.grade?"查看作答、不足与修改建议 →":"查看原卷与解析 →","exam",a.id,"button white"))+'</div></section>'+detail;
 }
 
 function historyView() {
@@ -504,7 +496,8 @@ function historyView() {
       const subjectId=titleId+"-"+section;
       const attempt=latest.get(section);
       const inProgress=attempt?.submittedAt===null;
-      const start=attempt?link(inProgress?"继续考试":"查看成绩",inProgress?"exam":"result",attempt.id,"button secondary")+restartButton(attempt.id):
+      const paperOnly=activePaper.printed && section==="objective";
+      const start=paperOnly?(attempt?link("查看成绩","result",attempt.id,"button secondary"):""):attempt?link(inProgress?"继续考试":"查看成绩",inProgress?"exam":"result",attempt.id,"button secondary")+restartButton(attempt.id):
         '<button class="button primary" data-start="'+section+'" data-id="'+html(id)+'">开始'+meta.short+'</button>';
       const actions=retired?'<div class="history-actions">'+(attempt?(inProgress?'已下架':link("查看成绩","result",attempt.id,"button secondary"))+
         '<button class="button delete-record" data-delete-attempt="'+html(attempt.id)+'">删除记录</button>':'已下架')+'</div>':'<div class="history-actions">'+start+
@@ -516,7 +509,7 @@ function historyView() {
         (attempt?'<div class="history-record">'+record(attempt)+actions+'</div>':actions)+'</section>';
     }).join("");
     return '<article class="history-paper" aria-labelledby="'+titleId+'">'+
-      '<header class="history-paper-title"><span class="set-label">'+setLabel(activePaper)+'</span><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2>'+forecastInfo(findPaper(id)||activePaper)+'</header>'+
+      '<header class="history-paper-title"><span class="set-label">'+setLabel(activePaper)+'</span><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2>'+(activePaper.printed?'<span class="state">已打印</span>':"")+forecastInfo(findPaper(id)||activePaper)+'</header>'+
       '<div class="history-subjects">'+subjects+(activePaper.interviewCount&&!retired?
         '<section class="history-subject" data-section="interview"><h3>面试</h3><div class="history-actions">'+
         link("打开面试题本","interview",id,"button secondary")+'</div></section>':'')+'</div>'+
@@ -620,7 +613,7 @@ async function render(focus=false) {
 }
 
 function updateProgress(a) {
-  const size=a.section==="essay"?4:120;
+  const size=a.section==="essay"?a.paper.essayCount:a.paper.objectiveCount;
   const visible=app.querySelector("#paper-progress");
   if (visible) visible.textContent=totalAnswered(a)+" / "+size+" 已作答";
 }
@@ -641,6 +634,7 @@ function openScoreEntry(paper,section,attempt) {
   scoreEntry={paper,section,attempt};
   document.querySelector("#score-entry-title").textContent="录入"+sections[section].short+"成绩";
   document.querySelector("#score-entry-paper").textContent=numberedTitle(paper);
+  scoreInput.max=section==="essay"?(paper.essayMax??100):100;
   scoreInput.value=attempt&&hasManualScore(attempt)?String(attempt.manualScore):"";
   clearScore.hidden=!attempt||!hasManualScore(attempt)||attempt.manualOnly;
   scoreDialog.showModal();
@@ -851,7 +845,7 @@ async function offerGrade(a, manual=false) {
     const data=await sendGrading(endpoint,a,ink);
     a.grade=normalizeGrade(data,bank.essay.tasks);
     a.grade.transcriptions=Object.fromEntries(Object.entries(data.transcriptions||{})
-      .filter(([id,value])=>/^[1-4]$/.test(id)&&typeof value==="string"&&value.length<=5000));
+      .filter(([id,value])=>bank.essay.tasks.some(task=>String(task.id)===id)&&typeof value==="string"&&value.length<=5000));
     delete a.error;
   } catch (error) {
     a.error=error instanceof TypeError || error.name==="AbortError"?"暂时连不上评阅服务，答卷已保留。":error.message;
@@ -994,7 +988,7 @@ function validBackup(a) {
     (a.submittedAt===null || Number.isFinite(a.submittedAt) && a.submittedAt<=a.deadline) &&
     Number.isInteger(a.current) && a.current>0 && typeof a.answers==="object" && a.answers &&
     Object.entries(a.answers).every(([id,value])=>/^[1-9]\d{0,2}$/.test(id) && typeof value==="string" &&
-      (a.section==="essay"?+id<=4&&value.length<=5000:/^[A-D]$/.test(value)));
+      (a.section==="essay"?+id<=a.paper.essayCount&&value.length<=5000:/^[A-D]$/.test(value)));
 }
 
 async function restore(input) {
@@ -1028,7 +1022,7 @@ async function restore(input) {
             const transcriptions=a.grade.transcriptions;
             a.grade=normalizeGrade(a.grade,bank.essay.tasks);
             a.grade.transcriptions=Object.fromEntries(Object.entries(transcriptions||{})
-              .filter(([id,value])=>/^[1-4]$/.test(id)&&typeof value==="string"&&value.length<=5000));
+              .filter(([id,value])=>bank.essay.tasks.some(task=>String(task.id)===id)&&typeof value==="string"&&value.length<=5000));
           } catch { a.grade=null; }
         } else if (Object.values(a.answers).every(x=>!x.trim())) {
           const closed=a.submittedAt;
@@ -1133,6 +1127,7 @@ document.addEventListener("click",async event=>{
       await getPack(paper,true);
       if (download) {
         const print=paper.numberedPrint??paper.print;
+        if (paper.printed) await pdfBlob("./printed/"+paper.id.slice(-2)+".pdf",true);
         if (print) await Promise.all(Object.values(print).map(path=>pdfBlob(path,true)));
         flash("整套试卷已下载。");
         return;
