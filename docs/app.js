@@ -232,6 +232,17 @@ function usedPaperTimes() {
   return times;
 }
 
+function forecastInfo(paper) {
+  const f = paper.forecast2027;
+  if (!f) return "";
+  const topics = f.topics.map(html).join("、");
+  const evidence = f.topics.map((name,i)=>html(name)+"（第 "+f.questionNumbers[i].join("、")+" 题；国考 "+f.national[i]+"/9 卷）").join("，");
+  return '<details class="forecast"><summary>2027 数量关系 · '+topics+' 同考估计 '+f.percent+'%</summary>'+
+    '<p>'+evidence+'。湖南近八年两项同考 '+f.years.length+'/8 次（'+(f.years.join("、")||"无")+'）。</p>'+
+    '<p>取本卷八类可比考点中题数最多的两项，同数取题号靠前者。估计值为（同考年数＋1）÷10。国考仅作参照。整卷及原题命中概率未知。</p>'+
+    '<a href="./forecast-2027.html">查看统计口径与题源</a></details>';
+}
+
 function hall() {
   const used=usedPaperTimes();
   const available=catalog.filter(p=>!used.has(p.id));
@@ -241,7 +252,7 @@ function hall() {
       '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
       '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题'+
       (p.interviewCount?' · 面试 '+p.interviewCount+' 题':'')+' · V'+html(p.version)+'</p>'+
-      '<div class="paper-usage"><span class="state unused">未使用</span></div></div>'+
+      forecastInfo(p)+'<div class="paper-usage"><span class="state unused">未使用</span></div></div>'+
       '<button class="button primary" data-select-paper="'+p.id+'"'+(opening?' disabled data-opening-label="'+p.id+'"':'')+'>'+
       (opening?html(opening.label):"使用此卷")+'</button></article>';
   }).join("");
@@ -483,7 +494,7 @@ function historyView() {
         (attempt?'<div class="history-record">'+record(attempt)+actions+'</div>':actions)+'</section>';
     }).join("");
     return '<article class="history-paper" aria-labelledby="'+titleId+'">'+
-      '<header class="history-paper-title"><span class="set-label">'+setLabel(activePaper)+'</span><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2></header>'+
+      '<header class="history-paper-title"><span class="set-label">'+setLabel(activePaper)+'</span><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2>'+forecastInfo(findPaper(id)||activePaper)+'</header>'+
       '<div class="history-subjects">'+subjects+(activePaper.interviewCount&&!retired?
         '<section class="history-subject" data-section="interview"><h3>面试</h3><div class="history-actions">'+
         link("打开面试题本","interview",id,"button secondary")+'</div></section>':'')+'</div>'+
