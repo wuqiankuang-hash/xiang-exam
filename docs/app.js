@@ -755,7 +755,7 @@ async function sendGrading(endpoint, a, ink) {
   try {
     const response=await fetch(endpoint,{method:"POST",credentials:"omit",cache:"no-store",signal:controller.signal,
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({paperId:a.paper.id,version:a.paper.version,answers:a.answers,ink})});
+      body:JSON.stringify({paperId:a.paper.id,version:a.paper.gradeVersion ?? a.paper.version,answers:a.answers,ink})});
     const result=await response.json().catch(()=>({}));
     if (response.ok) return result;
     if (result.error==="grading_quota_exhausted") {
