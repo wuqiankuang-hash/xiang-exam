@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: xiang-exam-nvidia-preview
+    runtime: node
+    plan: free
+    buildCommand: node --check preview/server.mjs
+    startCommand: node preview/server.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: PREVIEW_PASSWORD
+        sync: false

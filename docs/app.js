@@ -30,7 +30,14 @@ let published = read(catalogKey, []);
 let catalog;
 let revision = 0;
 let busy = false;
+let registration;
+let catalogCheck;
+let softwareCheck;
 let updateReady = false;
+let checkingRelease = false;
+let activationRequested = false;
+let activationTimer;
+let reloadPending = false;
 let noticeTimer;
 let scoreEntry;
 
@@ -204,8 +211,17 @@ async function getPack(paper, download = false, requireCache = false) {
 }
 
 async function updateCatalog(inform=false) {
+  catalogCheck ??= fetchCatalog().finally(()=>{catalogCheck=undefined;});
+  const changed=await catalogCheck;
+  if (inform) flash(changed===undefined ? "暂时无法刷新目录，已下载的试卷照常使用。" :
+    changed ? "试卷目录已更新。" : "试卷目录已是最新。");
+  return changed;
+}
+async function fetchCatalog() {
+  const controller=new AbortController();
+  const deadline=setTimeout(()=>controller.abort(),8000);
   try {
-    const response = await fetch("./papers/catalog.json",{cache:"no-store"});
+    const response = await fetch("./papers/catalog.json",{cache:"no-store",signal:controller.signal});
     if (!response.ok) throw new Error();
     const value = await response.json();
     if (value.schema!==1 || !Array.isArray(value.papers) || !value.papers.every(validPaper) ||
@@ -216,10 +232,11 @@ async function updateCatalog(inform=false) {
     published=value.papers;
     mergeCatalog();
     try { localStorage.setItem(catalogKey,JSON.stringify(published)); } catch {}
-    if (inform) flash("已检查试卷更新。");
     return changed;
   } catch {
-    if (inform) flash("暂时无法刷新目录，已下载的试卷照常使用。");
+    return undefined;
+  } finally {
+    clearTimeout(deadline);
   }
 }
 function refreshCatalogView(changed) {
@@ -787,8 +804,64 @@ function timer() {
   el.classList.toggle("low",rem<300);
 }
 function showUpdate() {
-  updates.hidden=!updateReady||topbar.hidden;
-  updates.innerHTML=updateReady?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
+  updates.hidden=(!updateReady&&!reloadPending)||topbar.hidden;
+  updates.innerHTML=updates.hidden?"":'<span>软件有新版本</span><button class="button secondary" data-update'+
+    (activationRequested?' disabled':'')+'>应用更新</button>';
+}
+function safeToReload() {
+  return route().screen!=="exam" && !busy && !runningGrades.size &&
+    !openingPapers.size && !dialog.open && !scoreDialog.open;
+}
+function checkSoftware() {
+  if (!registration || softwareCheck) return softwareCheck;
+  softwareCheck=registration.update().catch(()=>{}).finally(()=>{
+    softwareCheck=undefined;
+    updateReady=!!registration.waiting;
+    showUpdate();
+  });
+  return softwareCheck;
+}
+function checkReleases() {
+  if (document.hidden || !navigator.onLine) return;
+  if (["hall","history"].includes(route().screen)) updateCatalog().then(refreshCatalogView);
+  checkSoftware();
+}
+function resetActivation() {
+  clearTimeout(activationTimer);
+  activationRequested=false;
+  showUpdate();
+}
+async function applySoftwareUpdate() {
+  if (activationRequested || checkingRelease) return;
+  if (!safeToReload()) return flash("当前操作完成后再应用更新。");
+  checkingRelease=true;
+  try {
+    await window.XiangInk.flushWrites();
+    if (!safeToReload()) return flash("当前操作完成后再应用更新。");
+    if (reloadPending) return location.reload();
+    const worker=registration?.waiting;
+    if (!worker) return checkSoftware();
+    activationRequested=true;
+    showUpdate();
+    const channel=new MessageChannel();
+    channel.port1.onmessage=event=>{
+      channel.port1.close();
+      if (event.data!=="other-app-window") return;
+      resetActivation();
+      flash("请关闭其它湘考试卷页面后再应用更新。");
+    };
+    activationTimer=setTimeout(()=>{
+      channel.port1.close();
+      resetActivation();
+      flash("软件更新暂未完成，请稍后重试。");
+    },10000);
+    worker.postMessage({type:"APPLY_UPDATE"},[channel.port2]);
+  } catch {
+    resetActivation();
+    flash("本机数据暂未保存，请稍后再更新。");
+  } finally {
+    checkingRelease=false;
+  }
 }
 async function finish(a, bank, foreground=true) {
   const submittedAt=Date.now();
@@ -823,9 +896,9 @@ async function endpointConfig() {
 
 async function sendGrading(endpoint, a, ink) {
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),130000);
+  const timeout=setTimeout(()=>controller.abort(),250000);
   try {
-    const response=await fetch(endpoint,{method:"POST",credentials:"omit",cache:"no-store",signal:controller.signal,
+    const response=await fetch(endpoint,{method:"POST",credentials:endpoint.origin===location.origin?"same-origin":"omit",cache:"no-store",signal:controller.signal,
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({paperId:a.paper.id,version:a.paper.gradeVersion ?? a.paper.version,answers:a.answers,ink})});
     const result=await response.json().catch(()=>({}));
@@ -847,7 +920,7 @@ async function readInk(a,id) {
 async function previewInk(a,button) {
   const id=Number(button.dataset.recognize);
   if (!a.inkDrafts?.[id]&&!a.photoDrafts?.[id]) return flash("请先添加本题的答卷扫描件。");
-  if (!await confirm("识别本题作答","将本题答卷图片发给 Cloudflare 识别成文字，你可以校对结果。","开始识别")) return;
+  if (!await confirm("识别本题作答","将本题答卷图片发给申论评阅服务识别成文字，你可以校对结果。","开始识别")) return;
   const version=a.inkEdits?.[id];
   button.disabled=true;
   try {
@@ -1104,22 +1177,10 @@ document.addEventListener("click",async event=>{
   if (!button || button.disabled) return;
   const {selectPaper:selection,start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
   if (button.id==="refresh") {
-    await updateCatalog(true).then(refreshCatalogView);
-    navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
+    await Promise.all([updateCatalog(true).then(refreshCatalogView),checkSoftware()]);
     return;
   }
-  if (button.hasAttribute("data-update") && updateReady) {
-    button.disabled=true;
-    try {
-      await window.XiangPhotos.whenReady(currentAttempt()?.id);
-      await window.XiangInk.flushWrites();
-      location.reload();
-    } catch {
-      flash("答卷暂未保存，请稍后再更新。");
-      button.disabled=false;
-    }
-    return;
-  }
+  if (button.hasAttribute("data-update")) return applySoftwareUpdate();
   if (selection) {
     const paper=findPaper(selection);
     if (paper) {
@@ -1184,7 +1245,7 @@ document.addEventListener("click",async event=>{
       const message=(restart?"将新建一次考试。原记录仍可随备份导出。"+
         (paper.version!==original.paper.version?"新考试使用当前发布的 V"+paper.version+" 试卷。":""):"")+
         "时长 "+sections[section].minutes+" 分钟，切到后台也会继续计时。"+
-        (isEssay?" 请用纸笔作答并扫描答卷。开始计时即同意交卷后（含到时自动交卷）将答卷扫描件和校对文字发给 Cloudflare 识别和评分。":"");
+        (isEssay?" 请用纸笔作答并扫描答卷。开始计时即同意交卷后（含到时自动交卷）将答卷扫描件和校对文字发给申论评阅服务识别和评分。":"");
       if (!await confirm((restart?"重新开始":"开始")+sections[section].short,message,"开始计时")) return;
       const a=makeAttempt(paper,section);
       a.consent=isEssay;
@@ -1241,7 +1302,7 @@ document.addEventListener("click",async event=>{
     const missing=itemList(bank,a.section).length-totalAnswered(a);
     const isEssay=a.section==="essay";
     const message=(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+
-      (isEssay?" 联网后将答卷扫描件及校对文字发送给 Cloudflare 识别和评分。扫描件与成绩保存在本机。":" 交卷后立即判分。");
+      (isEssay?" 联网后将答卷扫描件及校对文字发送给 申论评阅服务 识别和评分。扫描件与成绩保存在本机。":" 交卷后立即判分。");
     if (!await confirm("确认交卷",message,isEssay?"交卷并评分":"确认交卷")) return;
     a.consent=isEssay;
     await finish(a,bank);
@@ -1287,11 +1348,15 @@ app.addEventListener("change",async event=>{
   }
 });
 document.querySelector(".skip-link").addEventListener("click",event=>{event.preventDefault();app.focus();});
-window.addEventListener("hashchange",()=>render(true));
+window.addEventListener("hashchange",()=>{
+  render(true);
+  if (["hall","history"].includes(route().screen)) checkReleases();
+});
+window.addEventListener("pageshow",event=>{ if (event.persisted) checkReleases(); });
 window.addEventListener("online",()=>{
   tried.clear();
   attempts.forEach(a=>offerGrade(a));
-  updateCatalog().then(refreshCatalogView);
+  checkReleases();
 });
 window.addEventListener("storage",event=>{
   if (event.key===privateCatalogKey) { mergeCatalog(); if (route().screen==="hall") render(); }
@@ -1305,7 +1370,13 @@ window.addEventListener("storage",event=>{
     render();
   }
 });
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){timer();expiredAttempts();}});
+document.addEventListener("visibilitychange",()=>{
+  if (!document.hidden) {
+    timer();
+    expiredAttempts();
+    checkReleases();
+  }
+});
 
 async function init() {
   const activePaper=currentAttempt()?.paper;
@@ -1322,10 +1393,30 @@ async function init() {
   try {
     let controlled=!!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange",()=>{
-      if (controlled) { updateReady=true; showUpdate(); }
+      if (controlled) {
+        reloadPending=true;
+        if (activationRequested && safeToReload()) return location.reload();
+        updateReady=false;
+        resetActivation();
+      }
       controlled=true;
     });
-    await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});
+    registration=await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});
+    const watch=()=>{
+      const installing=registration.installing;
+      installing?.addEventListener("statechange",()=>{
+        if (installing.state==="installed" && navigator.serviceWorker.controller) {
+          updateReady=true;
+          showUpdate();
+        }
+      });
+    };
+    registration.addEventListener("updatefound",watch);
+    watch();
+    updateReady=!!registration.waiting;
+    showUpdate();
+    checkSoftware();
+    setInterval(checkReleases,180000);
   } catch {}
 }
 init();

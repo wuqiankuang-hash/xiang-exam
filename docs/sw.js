@@ -1,4 +1,4 @@
-const CACHE = "xiang-exam-shell-v49";
+const CACHE = "xiang-exam-shell-v50";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;
@@ -9,8 +9,21 @@ const SHELL = [
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE)
-    .then(cache => cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" }))))
-    .then(()=>self.skipWaiting()));
+    .then(cache => cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" })))));
+});
+
+self.addEventListener("message", event => {
+  if (event.data?.type !== "APPLY_UPDATE" || !event.source?.id) return;
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const anotherAppWindow = clients.some(client => client.id !== event.source.id &&
+      [SCOPE_PATH, ENTRY_PATH].includes(new URL(client.url).pathname));
+    if (anotherAppWindow) {
+      event.ports[0]?.postMessage("other-app-window");
+      return;
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", event => {
