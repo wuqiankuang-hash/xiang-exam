@@ -293,12 +293,15 @@ function historyFiles(paper) {
     '</div></details>';
 }
 
-function interviewView(paper,questions) {
-  const body=questions.map(q=>'<section class="essay-question"><h2>第 '+q.id+' 题</h2><p class="stem">'+lines(q.prompt)+'</p>'+
+function interviewQuestions(questions) {
+  return questions.map(q=>'<section class="essay-question"><h3>面试第 '+q.id+' 题</h3><p class="stem">'+lines(q.prompt)+'</p>'+
     '<details class="reference"><summary>参考解析</summary><h3>'+html(q.type)+'</h3><p>'+lines(q.analysis)+'</p>'+
     '<h3>作答提示</h3><p>'+lines(q.tips)+'</p>'+window.XiangPaper.sourceLine(q)+'</details></section>').join("");
+}
+
+function interviewView(paper,questions) {
   return link("← 考试记录","history","","text-link")+heading("面试",numberedTitle(paper))+
-    '<article class="paper-sheet readable-sheet" aria-label="面试题本">'+body+'</article>';
+    '<article class="paper-sheet readable-sheet" aria-label="面试题本">'+interviewQuestions(questions)+'</article>';
 }
 
 function materialView(bank, id, paper=false) {
@@ -387,7 +390,9 @@ function essayBook(a,bank) {
     '<section class="essay-materials"><h2 id="essay-material-title" tabindex="-1">给定资料</h2>'+materials+'</section>'+
     '<section class="essay-tasks"><h2 id="essay-task-title" tabindex="-1">作答要求</h2>'+
     (review?"":'<p class="essay-upload-note">请用纸笔作答，按题扫描答卷。扫描件先保存在本机，交卷时发送评分。</p>')+
-    tasks.map(task=>essay(a,task,review)).join("")+'</section></article>';
+    tasks.map(task=>essay(a,task,review)).join("")+'</section>'+
+    (bank.interview?.length?'<section class="essay-tasks"><h2>结构化面试模拟</h2>'+
+      interviewQuestions(bank.interview)+'</section>':'')+'</article>';
 }
 
 const essayQuestion=id=>app.querySelector('[data-essay-question="'+id+'"]');
