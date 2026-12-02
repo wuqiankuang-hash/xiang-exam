@@ -58,7 +58,7 @@ function examDuration(attempt) {
   const seconds=Math.floor(Math.max(0,attempt.submittedAt-attempt.startedAt)/1000);
   return "用时 "+Math.floor(seconds/60)+" 分 "+seconds%60+" 秒";
 }
-const keyOf = p => p.id+"@"+p.version;
+const keyOf = p => p.id+"@"+p.version+"@"+p.sha256;
 const idValid = id => typeof id==="string" && /^[a-z0-9-]{1,64}$/.test(id);
 const validPaper = p => p && idValid(p.id) && /^\d+\.\d+\.\d+$/.test(p.version) &&
   (p.setNumber===undefined || Number.isSafeInteger(p.setNumber) && p.setNumber>0) &&
@@ -115,46 +115,91 @@ function openingStatus(id,label) {
   for (const el of app.querySelectorAll('[data-opening-label="'+id+'"]')) el.textContent=label;
 }
 
-async function downloadPaperBytes(response,id) {
-  openingStatus(id,"正在下载试卷…");
-  if (!response.body?.getReader) return response.arrayBuffer();
-  const reader=response.body.getReader();
-  const total=response.headers.has("Content-Encoding")?0:Number(response.headers.get("Content-Length"));
-  const chunks=[];
-  let received=0;
-  for (;;) {
-    const {value,done}=await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received+=value.byteLength;
-    const amount=total>0&&received<=total?Math.floor(100*received/total)+"%":(received/1048576).toFixed(1)+" MiB";
-    openingStatus(id,"正在下载 "+amount);
+async function tryPaperCache(useStore) {
+  let timer;
+  try {
+    return await Promise.race([
+      caches.open("xiang-exam-paper-versions").then(useStore),
+      new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1500);}),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
-  return new Blob(chunks).arrayBuffer();
 }
 
-async function getPack(paper, download = false) {
+async function downloadPaperBytes(url,id) {
+  openingStatus(id,"正在下载试卷…");
+  const controller=new AbortController();
+  let timer;
+  const resetTimeout=()=>{
+    clearTimeout(timer);
+    timer=setTimeout(()=>controller.abort(),20000);
+  };
+  resetTimeout();
+  try {
+    const response=await fetch(url,{cache:"no-cache",signal:controller.signal});
+    if (!response.ok) throw new Error("试卷下载失败，请稍后重试。");
+    resetTimeout();
+    if (!response.body?.getReader) return await response.arrayBuffer();
+    const reader=response.body.getReader();
+    const total=response.headers.has("Content-Encoding")?0:Number(response.headers.get("Content-Length"));
+    const chunks=[];
+    let received=0;
+    for (;;) {
+      const {value,done}=await reader.read();
+      if (done) break;
+      resetTimeout();
+      chunks.push(value);
+      received+=value.byteLength;
+      const amount=total>0&&received<=total?Math.min(99,Math.floor(100*received/total))+"%":Math.ceil(received/1024)+" KB";
+      openingStatus(id,"正在下载 "+amount);
+    }
+    return await new Blob(chunks).arrayBuffer();
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("试卷下载超时，请检查网络后重试。");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getPack(paper, download = false, requireCache = false) {
   if (!validPaper(paper)) throw new Error("试卷版本无效");
   const key = keyOf(paper);
-  if (packs.has(key)) return packs.get(key);
-  if (activeRequests.has(key)) return activeRequests.get(key);
+  if (!requireCache && packs.has(key)) return packs.get(key);
+  const requestKey=key+(requireCache?"@offline":download?"@download":"@cache");
+  if (activeRequests.has(requestKey)) return activeRequests.get(requestKey);
   const task = (async ()=>{
-    const store = await caches.open("xiang-exam-paper-versions");
-    const saved=await store.match(paper.path);
-    const response=saved||(download?await fetch(paper.path,{cache:"no-cache"}):null);
-    if (!response) return null;
-    if (!response.ok) throw new Error("试卷下载失败");
-    const raw=saved?await response.arrayBuffer():await downloadPaperBytes(response,paper.id);
+    const url=new URL(paper.path,location.href);
+    url.searchParams.set("sha256",paper.sha256);
+    const saved=await tryPaperCache(async store=>{
+      for (const path of [url.href,paper.path]) {
+        const response=await store.match(path);
+        if (!response?.ok) continue;
+        const raw=await response.arrayBuffer();
+        if (await sha256(raw)===paper.sha256) return raw;
+      }
+      return null;
+    });
+    if (!saved && !download) return null;
+    const raw=saved||await downloadPaperBytes(url,paper.id);
     openingStatus(paper.id,"正在校验试卷…");
-    const hash = await sha256(raw);
-    if (hash!==paper.sha256) throw new Error("试卷校验未通过");
+    if (!saved && await sha256(raw)!==paper.sha256) throw new Error("试卷校验未通过，请检查更新后重试。");
     const bank = JSON.parse(new TextDecoder().decode(raw));
     if (!validBank(bank,paper)||(bank.interview?.length??0)!==(paper.interviewCount??0)) throw new Error("试卷内容格式有误");
-    if (!saved) await store.put(paper.path,new Response(raw,{headers:{"Content-Type":"application/json"}}));
+    if (!saved) {
+      const stored=await tryPaperCache(async store=>{
+        await store.put(url.href,new Response(raw,{headers:{"Content-Type":"application/json"}}));
+        return true;
+      });
+      if (requireCache && !stored) throw new Error("试卷离线保存失败，请检查设备存储后重试。");
+    }
     packs.set(key,bank);
     return bank;
-  })().finally(()=>activeRequests.delete(key));
-  activeRequests.set(key,task);
+  })().finally(()=>activeRequests.delete(requestKey));
+  activeRequests.set(requestKey,task);
   return task;
 }
 
@@ -1124,7 +1169,7 @@ document.addEventListener("click",async event=>{
     busy=true;
     button.disabled=true;
     try {
-      await getPack(paper,true);
+      await getPack(paper,true,Boolean(download));
       if (download) {
         const print=paper.numberedPrint??paper.print;
         if (paper.printed) await pdfBlob("./printed/"+paper.id.slice(-2)+".pdf",true);
