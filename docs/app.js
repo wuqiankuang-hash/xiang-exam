@@ -260,8 +260,21 @@ function hall() {
       '<button class="button primary" data-select-paper="'+p.id+'"'+(opening?' disabled data-opening-label="'+p.id+'"':'')+'>'+
       (opening?html(opening.label):"使用此卷")+'</button></article>';
   }).join("");
-  return '<h1 class="visually-hidden">试卷大厅</h1><p class="paper-count">共 '+catalog.length+' 套 · 未使用 '+available.length+' 套</p><div class="paper-list">'+
-    (rows||'<div class="empty">'+(catalog.length?"所有试卷均已使用":"暂无试卷。可检查更新。")+'</div>')+'</div>';
+  const printed = `<article class='paper-card'><div class='paper-symbol'>第01套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 省市卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第01套_省市卷.pdf' href='./printed/01.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第02套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第02套_县乡卷.pdf' href='./printed/02.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第03套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第03套_县乡卷.pdf' href='./printed/03.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第04套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 省市卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第04套_省市卷.pdf' href='./printed/04.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第05套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 省市卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第05套_省市卷.pdf' href='./printed/05.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第06套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 省市卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第06套_省市卷.pdf' href='./printed/06.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第07套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第07套_县乡卷.pdf' href='./printed/07.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第08套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第08套_县乡卷.pdf' href='./printed/08.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第09套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第09套_县乡卷.pdf' href='./printed/09.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第10套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 县乡卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第10套_县乡卷.pdf' href='./printed/10.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第11套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 行政执法卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第11套_行政执法卷.pdf' href='./printed/11.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第12套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 行政执法卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第12套_行政执法卷.pdf' href='./printed/12.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第13套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 行政执法卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第13套_行政执法卷.pdf' href='./printed/13.pdf'>打开试卷 PDF</a></article>
+<article class='paper-card'><div class='paper-symbol'>第14套</div><div class='paper-info'><h2>湖南省考高难度模拟卷 · 行政执法卷</h2><span class='state'>已打印</span></div><a class='button primary' data-print download='2027湖南省考高难度模拟卷_第14套_行政执法卷.pdf' href='./printed/14.pdf'>打开试卷 PDF</a></article>`;
+  return '<h1 class="visually-hidden">试卷大厅</h1><p class="paper-count">共 '+(catalog.length+14)+' 套 · 已打印 14 套</p><div class="paper-list">'+rows+printed+'</div>';
 }
 
 const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
