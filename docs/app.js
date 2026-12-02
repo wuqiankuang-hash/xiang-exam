@@ -237,7 +237,11 @@ function forecastInfo(paper) {
   if (!f) return "";
   const topics = f.topics.map(html).join("、");
   const evidence = f.topics.map((name,i)=>html(name)+"（第 "+f.questionNumbers[i].join("、")+" 题；国考 "+f.national[i]+"/9 卷）").join("，");
-  return '<details class="forecast"><summary>2027 数量关系 · '+topics+' 同考估计 '+f.percent+'%</summary>'+
+  const essay = f.essay;
+  const politics = f.politics;
+  const forecast = essay && politics ? '<details class="forecast"><summary>2027 申论 · '+html(essay.topic)+'</summary><p>'+html(essay.basis)+'</p><p>同卷型历史末题中，“'+html(essay.family)+'”出现 '+html(essay.frequency)+' 次。2027 年具体题目命中概率未知。</p></details>'+
+    '<details class="forecast"><summary>2027 时政 · '+html(politics.topic)+'</summary><p>第 '+politics.questions.join("、")+' 题。'+html(politics.focus)+'</p><a href="./forecast-2027.html#set-'+Number(paper.setNumber)+'">查看本套预测依据</a></details>' : "";
+  return forecast+'<details class="forecast"><summary>2027 数量关系 · '+topics+' 同考估计 '+f.percent+'%</summary>'+
     '<p>'+evidence+'。湖南近八年两项同考 '+f.years.length+'/8 次（'+(f.years.join("、")||"无")+'）。</p>'+
     '<p>取本卷八类可比考点中题数最多的两项，同数取题号靠前者。估计值为（同考年数＋1）÷10。国考仅作参照。整卷及原题命中概率未知。</p>'+
     '<a href="./forecast-2027.html">查看统计口径与题源</a></details>';
