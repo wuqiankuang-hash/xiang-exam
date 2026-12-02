@@ -2,6 +2,9 @@
 "use strict";
 
 const { sections, itemList, charCount, makeAttempt, submit, otherAttempts, normalizeGrade, essayImages } = window.XiangExam;
+function wordCountLabel(count,task) {
+  return (Number.isInteger(task.max) && task.max>0 ? count+" / "+task.max : count)+" 字";
+}
 const app = document.querySelector("#workspace");
 const dialog = document.querySelector("#confirm");
 const scoreDialog = document.querySelector("#score-entry");
@@ -330,8 +333,8 @@ function essay(a, task, review) {
     '<details class="reference"><summary>评分所用文字</summary><p class="draft">'+(answer?lines(answer):"暂未生成")+'</p></details>':
     '<details class="reference transcription"><summary>识别与校对</summary>'+
     '<div class="import-line"><button class="button secondary" data-recognize="'+id+'">识别本题作答</button></div>'+
-    '<label for="essay-answer-'+id+'" class="editor-label">校对文字 <span data-word-count>'+charCount(answer)+' / '+task.max+
-    ' 字</span></label><textarea id="essay-answer-'+id+'" data-essay-answer maxlength="5000" spellcheck="false" placeholder="识别结果将在这里显示">'+
+    '<label for="essay-answer-'+id+'" class="editor-label">校对文字 <span data-word-count>'+wordCountLabel(charCount(answer),task)+
+    '</span></label><textarea id="essay-answer-'+id+'" data-essay-answer maxlength="5000" spellcheck="false" placeholder="识别结果将在这里显示">'+
     html(answer)+'</textarea><label class="ink-touch"><input type="checkbox" data-use-transcription '+
     (a.textOverrides?.[task.id]?"checked":"")+'> 评分采用已校对文字</label>'+
     '<p class="tiny muted">更换答卷扫描件后，交卷时会重新识别。</p></details>';
@@ -542,7 +545,7 @@ async function render(focus=false) {
     window.XiangPhotos.mount(photos,{
       key:target.id+"/"+number,
       readOnly:target.submittedAt!==null,canWrite:()=>target.submittedAt===null&&Date.now()<target.deadline,
-      limit:Math.ceil(task.max/320)+1,hasLegacy:target.inkDrafts?.[number],hasPhotos:target.photoDrafts?.[number],notice:flash,saved:hasPhotos=>{
+      limit:task.max>0?Math.ceil(task.max/320)+1:5,hasLegacy:target.inkDrafts?.[number],hasPhotos:target.photoDrafts?.[number],notice:flash,saved:hasPhotos=>{
         (target.photoDrafts??={})[number]=hasPhotos;
         const edits=target.inkEdits??={};
         edits[number]=(edits[number]||0)+1;
@@ -558,7 +561,7 @@ async function render(focus=false) {
           if(stale&&editor) {
             editor.value="";
             const counter=question.querySelector("[data-word-count]");
-            counter.textContent="0 / "+task.max+" 字";
+            counter.textContent=wordCountLabel(0,task);
             counter.classList.remove("over-limit");
           }
           updateProgress(target);
@@ -1179,8 +1182,8 @@ app.addEventListener("input",event=>{
   a.answers[task.id]=editor.value;
   const count=charCount(editor.value);
   const counter=question.querySelector("[data-word-count]");
-  counter.textContent=count+" / "+task.max+" 字";
-  counter.classList.toggle("over-limit",count>task.max);
+  counter.textContent=wordCountLabel(count,task);
+  counter.classList.toggle("over-limit",task.max>0 && count>task.max);
   updateProgress(a);
   save();
 });
