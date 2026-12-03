@@ -9,7 +9,9 @@ import grader from './grader.mjs';
 
 const docs = resolve(fileURLToPath(new URL('../docs', import.meta.url)));
 const port = Number(process.env.PORT || 8787);
-const origin = new URL(process.env.PREVIEW_ORIGIN || process.env.RENDER_EXTERNAL_URL || `http://127.0.0.1:${port}`).origin;
+const koyebOrigin = process.env.KOYEB_PUBLIC_DOMAIN && `https://${process.env.KOYEB_PUBLIC_DOMAIN}`;
+const hostedOrigin = koyebOrigin || process.env.RENDER_EXTERNAL_URL;
+const origin = new URL(process.env.PREVIEW_ORIGIN || hostedOrigin || `http://127.0.0.1:${port}`).origin;
 const password = process.env.PREVIEW_PASSWORD;
 const apiKey = process.env.NVIDIA_API_KEY;
 if (!password || !apiKey) throw new Error('Set PREVIEW_PASSWORD and NVIDIA_API_KEY in the service environment');
@@ -110,4 +112,4 @@ const server = createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 30_000;
-server.listen(port, process.env.RENDER_EXTERNAL_URL ? '0.0.0.0' : '127.0.0.1');
+server.listen(port, hostedOrigin ? '0.0.0.0' : '127.0.0.1');
