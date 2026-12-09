@@ -34,6 +34,8 @@ svg { height:20px;width:20px;stroke:currentColor;stroke-width:1.8;stroke-linecap
 .skip-link:focus { transform:none; }
 .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .topbar { background:var(--paper); border-bottom:1px solid var(--line); padding: env(safe-area-inset-top,0) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left)); }
+#update-status { max-width:1120px; margin:0 auto; padding:0 0 12px; color:var(--soft); font-size:.875rem; }
+#update-status:empty { display:none; }
 .top-inner { max-width:1120px; min-height:74px; margin:auto; display:flex; align-items:center; justify-content:space-between; gap:18px; }
 .brand { display:flex; align-items:center; gap:11px; color:var(--ink); font-size:17px; line-height:1.2; font-weight:750; text-decoration:none; white-space:nowrap }
 .brand small { display:block; margin-top:5px; font-size:11px; color:var(--soft); font-weight:450; letter-spacing:.08em }

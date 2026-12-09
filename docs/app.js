@@ -12,6 +12,7 @@ const scoreInput = document.querySelector("#manual-score");
 const clearScore = document.querySelector("#clear-score");
 const notice = document.querySelector("#notice");
 const updates = document.querySelector("#updates");
+const updateStatus = document.querySelector("#update-status");
 const topbar = document.querySelector(".topbar");
 const attemptsKey = "xiang-exam-attempts-v1";
 const catalogKey = "xiang-exam-catalog-v2";
@@ -203,9 +204,11 @@ async function getPack(paper, download = false, requireCache = false) {
   return task;
 }
 
-async function updateCatalog(inform=false) {
+async function updateCatalog() {
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),8000);
   try {
-    const response = await fetch("./papers/catalog.json",{cache:"no-store"});
+    const response = await fetch("./papers/catalog.json",{cache:"no-store",signal:controller.signal});
     if (!response.ok) throw new Error();
     const value = await response.json();
     if (value.schema!==1 || !Array.isArray(value.papers) || !value.papers.every(validPaper) ||
@@ -216,10 +219,11 @@ async function updateCatalog(inform=false) {
     published=value.papers;
     mergeCatalog();
     try { localStorage.setItem(catalogKey,JSON.stringify(published)); } catch {}
-    if (inform) flash("已检查试卷更新。");
     return changed;
   } catch {
-    if (inform) flash("暂时无法刷新目录，已下载的试卷照常使用。");
+    return undefined;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 function refreshCatalogView(changed) {
@@ -790,6 +794,49 @@ function showUpdate() {
   updates.hidden=!updateReady||topbar.hidden;
   updates.innerHTML=updateReady?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
 }
+function softwareUpdateStatus() {
+  let timeout;
+  const check=async()=>{
+    const registration=await navigator.serviceWorker?.getRegistration();
+    if (!registration) return "unavailable";
+    await registration.update();
+    if (updateReady || registration.waiting) return "available";
+    return registration.installing ? "installing" : "current";
+  };
+  const deadline=new Promise(resolve=>{timeout=setTimeout(()=>resolve("failed"),8000);});
+  return Promise.race([check(),deadline]).catch(()=>"failed").finally(()=>clearTimeout(timeout));
+}
+
+async function checkUpdates(button) {
+  if (!navigator.onLine) {
+    updateStatus.textContent="当前离线，联网后可检查更新。";
+    return;
+  }
+  const label=button.querySelector("span");
+  button.disabled=true;
+  button.setAttribute("aria-busy","true");
+  label.textContent="正在检查…";
+  updateStatus.textContent="正在检查试卷和软件更新…";
+  try {
+    const [papers,software]=await Promise.all([updateCatalog(),softwareUpdateStatus()]);
+    await refreshCatalogView(papers);
+    const catalogMessage=papers===undefined?"试卷目录检查失败":papers?"试卷目录已更新":"试卷目录已是最新";
+    const softwareMessages={
+      available:"发现软件更新，请点「更新应用」",
+      installing:"软件更新正在准备",
+      current:"软件已是最新",
+      unavailable:"软件更新可通过刷新页面获取",
+      failed:"软件版本检查失败",
+    };
+    updateStatus.textContent=catalogMessage+"。"+softwareMessages[updateReady?"available":software]+"。";
+  } catch {
+    updateStatus.textContent="检查更新未完成，请稍后重试。";
+  } finally {
+    label.textContent="检查更新";
+    button.removeAttribute("aria-busy");
+    button.disabled=false;
+  }
+}
 async function finish(a, bank, foreground=true) {
   const submittedAt=Date.now();
   const processing=window.XiangPhotos.whenReady(a.id);
@@ -1103,11 +1150,7 @@ document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
   const {selectPaper:selection,start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
-  if (button.id==="refresh") {
-    await updateCatalog(true).then(refreshCatalogView);
-    navigator.serviceWorker?.getRegistration().then(reg=>reg?.update()).catch(()=>{});
-    return;
-  }
+  if (button.id==="refresh") return checkUpdates(button);
   if (button.hasAttribute("data-update") && updateReady) {
     button.disabled=true;
     try {
@@ -1322,7 +1365,11 @@ async function init() {
   try {
     let controlled=!!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange",()=>{
-      if (controlled) { updateReady=true; showUpdate(); }
+      if (controlled) {
+        updateReady=true;
+        showUpdate();
+        updateStatus.textContent=updateStatus.textContent.replace("软件更新正在准备","发现软件更新，请点「更新应用」");
+      }
       controlled=true;
     });
     await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});
