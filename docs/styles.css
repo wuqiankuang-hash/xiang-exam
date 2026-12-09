@@ -50,6 +50,10 @@ nav a[aria-current] { color:var(--green); background:var(--mint); }
 .paper-card { display:flex; align-items:center; gap:22px; padding:24px; background:var(--paper); border:1px solid var(--line); border-radius:var(--radius); }
 .paper-symbol { display:grid; place-items:center; min-width:70px; height:54px; padding:0 6px; white-space:nowrap; border-radius:12px; flex:none; background:#e6ece0; color:var(--green); font-family:"Songti SC","SimSun",serif; font-weight:750; font-size:17px }
 .paper-count { margin:0 0 12px; color:var(--muted); font-variant-numeric:tabular-nums }
+.hall-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin-bottom:12px; }
+.hall-tools .paper-count { margin:0; }
+.paper-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; max-width:265px; }
+.paper-actions .button { min-height:44px; padding-inline:12px; font-size:14px; }
 .set-label { color:var(--green); font-weight:700; white-space:nowrap }
 .history-paper-title .set-label { margin-bottom:5px }
 .paper-info { flex:1; min-width:0 }
@@ -177,7 +181,7 @@ dialog::backdrop { background:#102b20a6 }
   nav a { flex:1; text-align:center; }
   .paper-card { gap:11px; flex-wrap:wrap; padding:15px; }
   .paper-symbol { min-width:55px; height:46px; font-size:14px }
-  .paper-card .button { margin-left:auto; }
+  .paper-actions { flex:0 0 100%; max-width:none; }
   .exam-columns.with-material { grid-template-columns:minmax(0,1fr) }
   .exam-head { align-items:flex-start }
   .exam-actions { gap:6px }

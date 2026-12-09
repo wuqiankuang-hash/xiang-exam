@@ -20,9 +20,10 @@ const privateCatalogKey = "xiang-exam-private-catalog-v1";
 const selectedPapersKey = "xiang-exam-selected-papers-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
+const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 62;
+const appVersion = 63;
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
@@ -85,7 +86,8 @@ function readSelectedPapers() {
 }
 let selectedPapers=readSelectedPapers();
 
-const syncGroups={attempts:attemptsKey,selected:selectedPapersKey,usage:usageKey,deleted:deletedUsageKey,interview:interviewKey};
+const syncGroups={attempts:attemptsKey,selected:selectedPapersKey,usage:usageKey,deleted:deletedUsageKey,
+  interview:interviewKey,recycled:recycledPapersKey};
 const syncArrays=new Set(["attempts","selected"]);
 
 async function syncSnapshot() {
@@ -115,6 +117,7 @@ async function applySyncedRecord(name,value,expected) {
       group==="attempts" && (value.id!==id||!validBackup(value)) ||
       group==="selected" && (value.id!==id||!validPaper(value)) ||
       ["usage","deleted"].includes(group) && !Number.isFinite(value) ||
+      group==="recycled" && typeof value!=="boolean" ||
       group==="interview" && (!value.answers||typeof value.answers!=="object"))) throw new Error("data");
   const array=syncArrays.has(group);
   const key=syncGroups[group];
@@ -305,7 +308,7 @@ async function updateCatalog() {
   }
 }
 function refreshCatalogView(changed) {
-  if (changed && ["hall","history","result"].includes(route().screen)) return render();
+  if (changed && ["hall","recycle","history","result"].includes(route().screen)) return render();
 }
 async function examLayout(attempt, bank) {
   if (examLayouts.has(bank)) return examLayouts.get(bank);
@@ -325,7 +328,7 @@ const url = (screen,id="") => "#"+screen+(id?"/"+encodeURIComponent(id):"");
 const go = (screen,id) => { location.hash=url(screen,id); };
 function route() {
   const [screen,id] = location.hash.slice(1).split("/");
-  return { screen:["hall","paper","exam","result","history","interview"].includes(screen)?screen:"hall",id };
+  return { screen:["hall","recycle","paper","exam","result","history","interview"].includes(screen)?screen:"hall",id };
 }
 const findAttempt = id => attempts.find(item=>item.id===id);
 const findPaper = id => catalog.find(p=>p.id===id)||selectedPapers.find(p=>p.id===id)||
@@ -374,20 +377,61 @@ function forecastInfo(paper) {
     '<a href="./forecast-2027.html">查看统计口径与题源</a></details>';
 }
 
+function paperCard(p,recycled=false) {
+  const opening=openingPapers.get(p.id);
+  const title=html(numberedTitle(p));
+  const actions=recycled
+    ? '<button class="button secondary" data-restore-paper="'+p.id+'" aria-label="恢复使用 · '+title+'">恢复使用</button>'
+    : '<button class="button primary" data-select-paper="'+p.id+'"'+(opening?' disabled data-opening-label="'+p.id+'"':'')+'>'+
+      (opening?html(opening.label):"使用此卷")+'</button>'+printedPdf(p)+
+      '<button class="button secondary" data-recycle-paper="'+p.id+'" aria-label="不再使用 · '+title+'"'+(opening?' disabled':'')+'>不再使用</button>';
+  return '<article class="paper-card" data-paper-card="'+p.id+'"><div class="paper-symbol">'+setLabel(p)+'</div>'+
+    '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
+    '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题'+
+    (p.interviewCount?' · 面试 '+p.interviewCount+' 题':'')+' · V'+html(p.version)+'</p>'+
+    (recycled?"":forecastInfo(p))+'<div class="paper-usage"><span class="state unused">'+
+    (recycled?"不再使用":"未使用")+'</span>'+(p.printed?'<span class="state">已打印</span>':"")+'</div></div>'+
+    '<div class="paper-actions">'+actions+'</div></article>';
+}
+
 function hall() {
   const used=usedPaperTimes();
-  const available=catalog.filter(p=>!used.has(p.id));
-  const rows=available.map(p=>{
-    const opening=openingPapers.get(p.id);
-    return '<article class="paper-card"><div class="paper-symbol">'+setLabel(p)+'</div>'+
-      '<div class="paper-info"><p class="label">湖南省考 · '+html(p.subtitle)+'</p><h2>'+html(p.title)+
-      '</h2><p class="muted">行测 '+p.objectiveCount+' 题 · 申论 '+p.essayCount+' 题'+
-      (p.interviewCount?' · 面试 '+p.interviewCount+' 题':'')+' · V'+html(p.version)+'</p>'+
-      forecastInfo(p)+'<div class="paper-usage"><span class="state unused">未使用</span>'+(p.printed?'<span class="state">已打印</span>':"")+'</div></div>'+
-      '<button class="button primary" data-select-paper="'+p.id+'"'+(opening?' disabled data-opening-label="'+p.id+'"':'')+'>'+
-      (opening?html(opening.label):"使用此卷")+'</button>'+printedPdf(p)+'</article>';
-  }).join("");
-  return '<h1 class="visually-hidden">试卷大厅</h1><p class="paper-count">共 '+catalog.length+' 套 · 已打印 '+catalog.filter(p=>p.printed).length+' 套</p><div class="paper-list">'+rows+'</div>';
+  const recycled=read(recycledPapersKey,{});
+  const archived=catalog.filter(p=>recycled[p.id]===true);
+  const available=catalog.filter(p=>!used.has(p.id)&&recycled[p.id]!==true);
+  const rows=available.map(p=>paperCard(p)).join("");
+  return '<h1 class="visually-hidden">试卷大厅</h1><div class="hall-tools"><p class="paper-count">可选 '+available.length+
+    ' 套 · 已打印 '+available.filter(p=>p.printed).length+' 套</p>'+
+    link("试卷回收站（"+archived.length+"）","recycle","","button secondary")+'</div>'+
+    '<div class="paper-list">'+(rows||'<p class="empty">暂无可选试卷</p>')+'</div>';
+}
+
+function recycleView() {
+  const recycled=read(recycledPapersKey,{});
+  const rows=catalog.filter(p=>recycled[p.id]===true).map(p=>paperCard(p,true)).join("");
+  return link("← 试卷大厅","hall","","text-link")+heading("试卷回收站")+
+    '<div class="paper-list">'+(rows||'<p class="empty">回收站暂无试卷</p>')+'</div>';
+}
+
+async function setPaperRecycled(button) {
+  const recycle=button.hasAttribute("data-recycle-paper");
+  const id=recycle?button.dataset.recyclePaper:button.dataset.restorePaper;
+  if (route().screen!==(recycle?"hall":"recycle")||!catalog.some(p=>p.id===id)||
+      (recycle&&(openingPapers.has(id)||usedPaperTimes().has(id)))) return;
+  const recycled=read(recycledPapersKey,{});
+  if ((recycled[id]===true)===recycle) return;
+  const card=button.closest("[data-paper-card]");
+  const nextId=(card.nextElementSibling||card.previousElementSibling)?.dataset.paperCard;
+  recycled[id]=recycle;
+  try { localStorage.setItem(recycledPapersKey,JSON.stringify(recycled)); }
+  catch { flash("试卷状态无法保存，请重试。"); return; }
+  recordSync?.schedule();
+  await render();
+  const action=recycle?"data-recycle-paper":"data-restore-paper";
+  const next=(nextId&&app.querySelector('['+action+'="'+nextId+'"]:not(:disabled)'))||
+    app.querySelector(recycle?'a[href="#recycle"]':'a[href="#hall"]');
+  next?.focus();
+  flash(recycle?"已移入试卷回收站。":"已恢复使用。");
 }
 
 function printedPdfPath(id) {
@@ -403,6 +447,12 @@ function printedPdf(p) {
 const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
 
 function selectPaper(id,replace=false) {
+  if (read(recycledPapersKey,{})[id]===true) {
+    if (replace) location.replace(url("recycle"));
+    else if (route().screen==="hall") render();
+    flash("请先在试卷回收站恢复使用。");
+    return;
+  }
   const paper=findPaper(id);
   if (paper) {
     const next=[{...paper,selectedAt:Math.max(Date.now(),(read(usageKey,{})[id]||0)+1)},...readSelectedPapers().filter(p=>p.id!==id)];
@@ -869,6 +919,7 @@ async function render(focus=false) {
       const questions=window.XiangInterviews?.[id]??(await getPack(paper,true)).interview;
       view=interviewView(paper,questions);
     } else if (screen==="history") view=historyView();
+    else if (screen==="recycle") view=recycleView();
     else view=hall();
   } catch (error) {
     view='<div class="empty">'+html(error.message)+'。 '+(screen==="interview"?'<a href="#history">返回考试记录</a>':'<a href="#hall">返回试卷大厅</a>')+'</div>';
@@ -1558,6 +1609,7 @@ document.addEventListener("click",async event=>{
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
   const {selectPaper:selection,start,id,download,restart,grade,bookPage,essayScroll}=button.dataset;
+  if (button.hasAttribute("data-recycle-paper")||button.hasAttribute("data-restore-paper")) return setPaperRecycled(button);
   if (button.id==="refresh") return checkUpdates(button);
   if (button.hasAttribute("data-update") && updateReady) {
     button.disabled=true;
@@ -1756,7 +1808,8 @@ window.addEventListener("online",()=>{
 });
 window.addEventListener("storage",event=>{
   if (Object.values(syncGroups).includes(event.key)) recordSync?.schedule();
-  if (event.key===privateCatalogKey) { mergeCatalog(); if (route().screen==="hall") render(); }
+  if (event.key===privateCatalogKey) { mergeCatalog(); if (["hall","recycle"].includes(route().screen)) render(); }
+  if (event.key===recycledPapersKey&&["hall","recycle"].includes(route().screen)) render();
   if ([usageKey,deletedUsageKey].includes(event.key)&&["hall","history"].includes(route().screen)) render();
   if (event.key===selectedPapersKey) {
     selectedPapers=readSelectedPapers();
