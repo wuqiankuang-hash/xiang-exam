@@ -196,6 +196,25 @@
       "path": "papers/printed-14.v1.0.0.json",
       "sha256": "1b3415fd78da3b06ef232b5b0a52e390d3c5fd3c11347a936a7239adf29adb4d",
       "essayMax": 100
+    },
+    {
+      "id": "december-2026-mock-015",
+      "version": "1.0.0",
+      "title": "湖南省考高难度模拟卷｜市直｜智能工具与公共服务 · 12月新增试卷",
+      "subtitle": "省市卷",
+      "released": "2026-12-09",
+      "notes": "12月新增试卷",
+      "objectiveCount": 120,
+      "essayCount": 4,
+      "interviewCount": 3,
+      "sha256": "f0516239d5b0bf9ea7c2dd9fcd2ade495f83a732e1acb10cd9f2505e9b2c077d",
+      "path": "papers/december-2026-mock-015.v1.0.0.json",
+      "print": {
+        "exam": "papers/december-2026-mock-015.v1.0.0.exam.pdf",
+        "solutions": "papers/december-2026-mock-015.v1.0.0.solutions.pdf"
+      },
+      "setNumber": 15,
+      "essayMax": 100
     }
   ]
 }
