@@ -22,7 +22,7 @@ const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 56;
+const appVersion = 57;
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
@@ -578,7 +578,8 @@ function examBook(a, bank) {
     '<p class="paper-writing-note">请在纸上作答，交卷后可查看解析并手动录入成绩。</p>';
   const pager=window.XiangPaper.pager(position,pages,review?"解析":"试卷");
   const sheet=printed?printedObjectiveSheet(a,printed,position):window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true));
-  return bookHeading(a)+progress+pager+sheet+pager;
+  const quick=review?window.XiangQuickMath?.view(a.paper.id)||"":"";
+  return bookHeading(a)+progress+quick+pager+sheet+pager;
 }
 
 function objectivePages(a,bank) {
