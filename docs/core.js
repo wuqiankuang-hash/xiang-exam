@@ -49,7 +49,7 @@
     if (attempt.submittedAt !== null) return;
     attempt.submittedAt = Math.min(now, attempt.deadline);
     if (attempt.section === "objective") {
-      attempt.grade = gradeObjective(bank, attempt.answers);
+      attempt.paperWriting = true;
     } else if (Object.values(attempt.answers).every(answer => !answer.trim()) && !essayImages(attempt).length) {
       attempt.grade = gradeBlankEssay(bank);
     }

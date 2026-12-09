@@ -21,10 +21,13 @@ const selectedPapersKey = "xiang-exam-selected-papers-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
-const appVersion = 53;
+const interviewKey = "xiang-exam-interview-v1";
+const appVersion = 54;
 const packs = new Map();
 const examLayouts = new WeakMap();
 const runningGrades = new Map();
+const interviewRequests = new Set();
+const interviewErrors = new Map();
 const tried = new Set();
 const activeRequests = new Map();
 const openingPapers = new Map();
@@ -350,15 +353,63 @@ function historyFiles(paper) {
     '</div></details>';
 }
 
-function interviewQuestions(questions) {
-  return questions.map(q=>'<section class="essay-question"><h3>面试第 '+q.id+' 题</h3><p class="stem">'+lines(q.prompt)+'</p>'+
-    '<details class="reference"><summary>参考解析</summary><h3>'+html(q.type)+'</h3><p>'+lines(q.analysis)+'</p>'+
-    '<h3>作答提示</h3><p>'+lines(q.tips)+'</p>'+window.XiangPaper.sourceLine(q)+'</details></section>').join("");
-}
+const hasInterview=paper=>!!(window.XiangInterviews?.[paper.id]?.length||paper.interviewCount);
+const interviewRecord=id=>read(interviewKey,{})[id]??{answers:{}};
 
 function interviewView(paper,questions) {
+  const id=paper.id;
+  const graded=questions.every(question=>Number.isFinite(question.points));
+  const {answers,grade}=interviewRecord(id);
+  const waiting=interviewRequests.has(id);
+  const status=interviewErrors.get(id)??(waiting?"正在评分…":grade?"面试 AI 估分 "+score(grade.score)+" / 100 分":"");
   return link("← 考试记录","history","","text-link")+heading("面试",numberedTitle(paper))+
-    '<article class="paper-sheet readable-sheet" aria-label="面试题本">'+interviewQuestions(questions)+'</article>';
+    '<article class="paper-sheet readable-sheet interview-book" aria-label="面试题本">'+
+    (graded?'<p>先口头作答，再输入或粘贴作答文字。</p>':'')+
+    questions.map(q=>{
+      const item=grade?.items?.find(row=>row.id===q.id);
+      return '<section class="essay-question"><h3>面试第 '+q.id+' 题'+(graded?' <small>'+q.points+' 分</small>':'')+
+        '</h3><p class="stem">'+lines(q.prompt)+'</p>'+window.XiangPaper.sourceLine(q)+
+        (graded?'<label class="editor-label" for="interview-'+q.id+'">作答文字</label><textarea id="interview-'+
+          q.id+'" data-interview-answer="'+q.id+'" maxlength="5000" '+(waiting?'disabled':'')+'>'+html(answers[q.id]||"")+'</textarea>':'')+
+        (item?'<section class="analysis"><h4>本题 '+score(item.score)+' / '+item.max+' 分</h4>'+
+          '<h4>逐项得分依据与不足</h4>'+item.criteria.map(c=>'<p><strong>'+html(c.label)+' · '+score(c.score)+' / '+c.max+
+            '</strong><br>'+lines(c.reason)+'</p>').join("")+'<h4>修改建议</h4><p>'+lines(item.feedback)+'</p></section>':'')+
+        '<details class="reference"><summary>参考解析</summary><p>'+lines(q.analysis)+'</p>'+
+        '<h4>作答提示</h4><p>'+lines(q.tips)+'</p></details></section>';
+    }).join("")+(graded?'<div class="interview-submit"><p id="interview-status" role="status">'+html(status)+
+      '</p><button class="button primary" data-interview-grade="'+html(id)+'" '+(waiting?'disabled':'')+'>'+
+      (waiting?'评阅中…':grade?'重新评分':'提交面试评分')+'</button></div>':'')+'</article>';
+}
+
+function saveInterview(id, record) {
+  const all=read(interviewKey,{});
+  if (record) all[id]=record; else delete all[id];
+  localStorage.setItem(interviewKey,JSON.stringify(all));
+}
+
+async function gradeInterview(id) {
+  if (interviewRequests.has(id)) return;
+  const questions=window.XiangInterviews?.[id];
+  if (!questions?.length) return;
+  const record=interviewRecord(id);
+  if (!questions.some(q=>record.answers[q.id]?.trim())) return flash("请输入至少一题的作答文字。");
+  const active=()=>route().screen==="interview"&&route().id===id;
+  interviewRequests.add(id);
+  interviewErrors.delete(id);
+  try {
+    if (!await confirm("面试 AI 评分","将作答文字发送给英伟达评分并生成修改建议。","同意并评分")) return;
+    if (active()) await render();
+    const endpoint=await endpointConfig();
+    if (!localStorage.getItem(reviewDeviceKey)) await connectReviewDevice(endpoint);
+    const data=await sendGrading(reviewEndpoint(endpoint,"grade"),{paper:{id:"interview-"+id,version:"1.0.0"}},record.answers,{});
+    if (JSON.stringify(interviewRecord(id).answers)===JSON.stringify(record.answers)) {
+      saveInterview(id,{...record,grade:normalizeGrade(data,questions)});
+    }
+  } catch(error) { interviewErrors.set(id,error.message); }
+  finally {
+    interviewRequests.delete(id);
+    if (active()) render();
+  }
 }
 
 function materialView(bank, id, paper=false) {
@@ -376,24 +427,6 @@ function materialView(bank, id, paper=false) {
   return '<aside class="material '+(paper?"paper-data":"panel")+'"><h2>'+html(m.title)+'</h2>'+content+
     (columns?'<div class="table-wrap" tabindex="0" aria-label="资料统计表"><table><thead><tr>'+columns+
     '</tr></thead><tbody>'+table+'</tbody></table></div>':'')+chart+'</aside>';
-}
-
-function choices(a, bank, q, review) {
-  const unit=bank.modules.find(m=>q.id>=m.from&&q.id<=m.to);
-  return '<section class="panel question"><p class="label">'+html(unit.name)+' · 单项选择</p>'+
-    '<h2 tabindex="-1" id="question-title">第 '+q.id+' 题</h2><p class="stem">'+lines(q.stem)+'</p>'+
-    (q.image?'<img class="diagram" src="'+q.image+'" alt="第 '+q.id+' 题图形">':"")+
-    '<div class="option-list '+(q.optionImages?"graphic-options":"")+'">'+Object.entries(q.options).map(([l,option])=>{
-      const selected=a.answers[q.id]===l;
-      const truth=review&&l===q.answer;
-      const classes=(selected?"selected ":"")+(truth?"correct":review&&selected?"incorrect":"");
-      return '<button class="option '+classes+'" aria-pressed="'+selected+'" '+(review?"disabled":"")+
-        ' data-letter="'+l+'"><span class="letter">'+l+'</span><span>'+
-        (q.optionImages?'<img src="'+q.optionImages[l]+'" alt="选项 '+l+' 图形">':lines(option))+'</span>'+
-        (truth?'<span class="choice-tag">正确答案</span>':selected&&review?'<span class="choice-tag">你的选项</span>':"")+'</button>';
-    }).join("")+'</div>'+window.XiangPaper.sourceLine(q)+(review?'<section class="analysis"><h3>正确答案 '+q.answer+'</h3><dl>'+
-      Object.entries(q.analysis).map(([k,v])=>'<div><dt>'+html(k)+'</dt><dd>'+lines(v)+'</dd></div>').join("")+
-      '</dl></section>':"")+'</section>';
 }
 
 function essay(a, task, review) {
@@ -427,10 +460,13 @@ function essay(a, task, review) {
 
 function bookHeading(a) {
   const review=a.submittedAt!==null;
-  const back=review?link("← 成绩","result",a.id,"back-link"):link("← 试卷","paper",a.paper.id,"back-link");
-  const actions=review?"":'<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
+  const objective=a.section==="objective";
+  const back=review&&!objective?link("← 成绩","result",a.id,"back-link"):link("← 考试记录","history","","back-link");
+  const mark='<div class="exam-actions"><button class="button secondary" data-manual-result="'+html(a.id)+'">'+
+    (hasManualScore(a)?"修改成绩 · "+printManualScore(a.manualScore)+" 分":"录入行测成绩")+'</button></div>';
+  const actions=review?(objective?mark:""):'<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
     '<button class="button primary" data-submit>交卷</button></div>';
-  return '<div class="book-heading">'+back+'<h1>'+sections[a.section].title+(review?"复盘":"")+'</h1><span class="set-label">'+setLabel(a.paper)+'</span>'+
+  return '<div class="book-heading">'+back+'<h1>'+sections[a.section].title+(review?(objective?" · 答案与解析":"复盘"):"")+'</h1><span class="set-label">'+setLabel(a.paper)+'</span>'+
     actions+'</div>';
 }
 
@@ -448,50 +484,58 @@ function essayBook(a,bank) {
     '<section class="essay-tasks"><h2 id="essay-task-title" tabindex="-1">作答要求</h2>'+
     (review?"":'<p class="essay-upload-note">请用纸笔作答，按题扫描答卷。扫描件先保存在本机，交卷时发送评分。</p>')+
     tasks.map(task=>essay(a,task,review)).join("")+'</section>'+
-    (bank.interview?.length?'<section class="essay-tasks"><h2>结构化面试模拟</h2>'+
-      interviewQuestions(bank.interview)+'</section>':'')+'</article>';
+    (hasInterview(a.paper)&&review?'<section class="essay-tasks"><h2>结构化面试</h2>'+
+      link("打开面试题本","interview",a.paper.id,"button secondary")+'</section>':'')+'</article>';
 }
 
 const essayQuestion=id=>app.querySelector('[data-essay-question="'+id+'"]');
 
 function examBook(a, bank) {
-  const pages=window.XiangPaper.pages(bank,a.section).length;
+  const pages=objectivePages(a,bank);
   if (!pages) return null;
   const review=a.submittedAt!==null;
+  const printed=window.XiangPrintedPages?.[a.paper.id];
   const position=Math.min(review?a.reviewPage||1:a.bookPage||window.XiangPaper.pageForChoice(bank,a.current),pages);
-  const progress=review?"":'<div class="paper-progress"><span id="paper-progress">'+totalAnswered(a)+' / '+bank.questions.length+
-    ' 已作答</span><span>点开题干括号选择 A–D。</span></div>';
-  const pager=window.XiangPaper.pager(position,pages);
-  return bookHeading(a)+progress+pager+window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true))+pager;
+  const progress=review?'<ul class="review-legend" aria-label="解析标记"><li class="review-answer">正确答案</li>'+
+    '<li class="review-detail">详解与选项比较</li><li class="review-method">通法与速解</li><li class="review-mistake">易错点</li></ul>':
+    '<p class="paper-writing-note">请在纸上作答，交卷后可查看解析并手动录入成绩。</p>';
+  const pager=window.XiangPaper.pager(position,pages,review?"解析":"试卷");
+  const sheet=printed?printedObjectiveSheet(a,printed,position):window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true));
+  return bookHeading(a)+progress+pager+sheet+pager;
+}
+
+function objectivePages(a,bank) {
+  const printed=window.XiangPrintedPages?.[a.paper.id];
+  if (!printed) return window.XiangPaper.pages(bank,"objective").length;
+  return a.submittedAt===null?printed.examEnd:printed.analysisEnd-printed.analysisStart+1;
+}
+
+function printedObjectiveSheet(a,printed,position) {
+  const review=a.submittedAt!==null;
+  if (review&&position===1) {
+    return '<article class="paper-sheet readable-sheet printed-key"><h2>行测答案速查</h2><ol>'+
+      [...printed.key].map((letter,index)=>'<li><span>第 '+(index+1)+' 题</span><strong>'+letter+'</strong></li>').join("")+
+      '</ol></article>';
+  }
+  const page=review?printed.analysisStart+position-1:position;
+  const marks=review?(printed.marks[page]??[]):[];
+  return '<figure class="paper-sheet printed-pdf" data-pdf-url="./printed/'+a.paper.id.slice(-2)+'.pdf" data-pdf-page="'+page+'">'+
+    '<div class="printed-page"><canvas hidden role="img" aria-label="行测'+(review?"解析":"试卷")+'第 '+position+' 页"></canvas>'+
+    '<div class="printed-highlights" aria-hidden="true">'+marks.map(([style,x,y,w,h])=>
+      '<i class="highlight-'+style+'" style="left:'+x/100+'%;top:'+y/100+'%;width:'+w/100+'%;height:'+h/100+'%"></i>').join("")+
+    '</div><p class="printed-loading" role="status">正在打开试卷…</p></div></figure>';
 }
 
 function exam(a, bank) {
   if (a.section==="essay") return essayBook(a,bank);
-  const formal=examBook(a,bank);
-  if (formal) return formal;
-  const list=itemList(bank,a.section);
-  const question=list[a.current-1]||list[0];
-  const review=a.submittedAt!==null;
-  const material=question.id>=101?materialView(bank,question.id):"";
-  const step=(position,caption,primary,isDisabled)=>'<button class="button '+(primary?"primary":"secondary")+
-    '" data-jump="'+position+'" '+(isDisabled?"disabled":"")+'>'+caption+'</button>';
-  return '<div class="exam-head"><div>'+(review?link("← 成绩","result",a.id,"back-link"):
-    link("← 试卷","paper",a.paper.id,"back-link"))+'<h1>'+(review?"原卷复盘":sections[a.section].title)+
-    '</h1><p class="muted">'+html(numberedTitle(a.paper))+' · V'+html(a.paper.version)+'</p></div><div class="exam-actions">'+
-    (review?"":'<span class="timer" id="timer" role="timer">--:--:--</span><button class="button primary" data-submit>交卷</button>')+
-    '</div></div>'+'<div class="exam-columns '+(material?"with-material":"")+'">'+material+
-    '<div class="exam-work">'+choices(a,bank,question,review)+
-    '<div class="question-controls">'+step(a.current-1,"← 上一题",false,a.current<=1)+
-    (review?"":'<button class="button secondary mark" aria-pressed="'+!!a.marks[a.current]+'" data-mark>'+
-      (a.marks[a.current]?"✓ 已标记":"标记复查")+'</button>')+
-    step(a.current+1,"下一题 →",true,a.current>=list.length)+'</div></div></div>';
+  return examBook(a,bank)||'<p class="empty">本卷行测试题暂不可用。 <a href="#history">返回考试记录</a></p>';
 }
 
 function results(a, bank) {
   const isEssay=a.section==="essay";
   const manual=hasManualScore(a);
   let detail;
-  if (a.manualOnly) {
+  if (a.manualOnly || (a.paperWriting&&!isEssay)) {
     detail="";
   } else if (!a.grade) {
     const phase=runningGrades.get(a.id);
@@ -510,7 +554,7 @@ function results(a, bank) {
     "答对 "+a.grade.correct+" 题 · 已答 "+a.grade.answered+" / "+bank.questions.length+" 题"):"";
   const maximum=isEssay?(a.paper.essayMax??100):100;
   const note=manual&&a.grade?"系统评分 "+score(a.grade.score)+" / "+maximum+" 分"+(autoCaption?" · "+autoCaption:""):autoCaption;
-  const mainScore=manual?printManualScore(a.manualScore):a.grade?score(a.grade.score):"待评分";
+  const mainScore=manual?printManualScore(a.manualScore):a.grade?score(a.grade.score):isEssay?"待评分":"待录入";
   const duration=examDuration(a);
   const submitted=(a.manualOnly?"录入于 ":"已交卷 · ")+date(a.submittedAt)+(duration?" · "+duration:"");
   return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
@@ -518,7 +562,7 @@ function results(a, bank) {
     '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
     mainScore+(manual||a.grade?' <small>/ '+maximum+'</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
     '<div class="result-actions"><button class="button white" data-manual-result="'+html(a.id)+'">'+
-    (manual?"修改手动成绩":"录入成绩")+'</button>'+(a.paper.printed&&!isEssay?printedPdf(a.paper):link(isEssay&&a.grade?"查看作答、不足与修改建议 →":"查看原卷与解析 →","exam",a.id,"button white"))+'</div></section>'+detail;
+    (manual?"修改手动成绩":"录入成绩")+'</button>'+link(isEssay?(a.grade?"查看作答、不足与修改建议 →":"查看原卷与解析 →"):"查看行测解析","exam",a.id,"button white")+'</div></section>'+detail;
 }
 
 function historyView() {
@@ -539,7 +583,7 @@ function historyView() {
     const duration=examDuration(a);
     return '<div class="history-record-meta"><span class="muted">'+
       date(a.submittedAt||a.startedAt)+' · V'+html(a.paper.version)+'</span><span class="state">'+(a.submittedAt===null?"进行中":hasManualScore(a)?
-        "手动成绩 · "+printManualScore(a.manualScore)+" 分":a.grade?"已评分 · "+score(a.grade.score)+" 分":"待评分")+
+        "手动成绩 · "+printManualScore(a.manualScore)+" 分":a.grade?"已评分 · "+score(a.grade.score)+" 分":a.section==="objective"?"已交卷 · 待录入成绩":"待评分")+
       '</span>'+(duration?'<span class="state exam-duration">'+duration+'</span>':"")+'</div>';
   };
   const cards=Array.from(byPaper,([id,{paper,latest}])=>{
@@ -550,8 +594,8 @@ function historyView() {
       const subjectId=titleId+"-"+section;
       const attempt=latest.get(section);
       const inProgress=attempt?.submittedAt===null;
-      const paperOnly=activePaper.printed && section==="objective";
-      const start=paperOnly?(attempt?link("查看成绩","result",attempt.id,"button secondary"):""):attempt?link(inProgress?"继续考试":"查看成绩",inProgress?"exam":"result",attempt.id,"button secondary")+restartButton(attempt.id):
+      const objective=section==="objective";
+      const start=attempt?link(inProgress?"继续考试":objective?"查看行测解析":"查看成绩",inProgress||objective?"exam":"result",attempt.id,"button secondary")+restartButton(attempt.id):
         '<button class="button primary" data-start="'+section+'" data-id="'+html(id)+'">开始'+meta.short+'</button>';
       const actions=retired?'<div class="history-actions">'+(attempt?(inProgress?'已下架':link("查看成绩","result",attempt.id,"button secondary"))+
         '<button class="button delete-record" data-delete-attempt="'+html(attempt.id)+'">删除记录</button>':'已下架')+'</div>':'<div class="history-actions">'+start+
@@ -564,8 +608,10 @@ function historyView() {
     }).join("");
     return '<article class="history-paper" aria-labelledby="'+titleId+'">'+
       '<header class="history-paper-title"><span class="set-label">'+setLabel(activePaper)+'</span><h2 id="'+titleId+'">'+html(activePaper.title)+'</h2>'+(activePaper.printed?'<span class="state">已打印</span>':"")+forecastInfo(findPaper(id)||activePaper)+'</header>'+
-      '<div class="history-subjects">'+subjects+(activePaper.interviewCount&&!retired?
-        '<section class="history-subject" data-section="interview"><h3>面试</h3><div class="history-actions">'+
+      '<div class="history-subjects">'+subjects+(hasInterview(activePaper)&&!retired?
+        '<section class="history-subject" data-section="interview"><h3>面试</h3>'+
+        (interviewRecord(id).grade?'<span class="state">AI 估分 · '+score(interviewRecord(id).grade.score)+' 分</span>':"")+
+        '<div class="history-actions">'+
         link("打开面试题本","interview",id,"button secondary")+'</div></section>':'')+'</div>'+
       '<footer class="history-footer">'+(retired?'':historyFiles(activePaper))+
       '<button class="button delete-record" data-delete-paper-history="'+html(id)+'">删除使用记录</button></footer></article>';
@@ -606,10 +652,10 @@ async function render(focus=false) {
       takingExam=attempt.submittedAt===null;
     } else if (screen==="interview") {
       const paper=findPaper(id);
-      if (!paper?.interviewCount) throw new Error("这套试卷没有面试题");
+      if (!paper||!hasInterview(paper)) throw new Error("这套试卷没有面试题");
       app.innerHTML='<p class="empty" role="status">正在打开面试题本…</p>';
-      const bank=await getPack(paper,true);
-      view=interviewView(paper,bank.interview);
+      const questions=window.XiangInterviews?.[id]??(await getPack(paper,true)).interview;
+      view=interviewView(paper,questions);
     } else if (screen==="history") view=historyView();
     else view=hall();
   } catch (error) {
@@ -618,6 +664,12 @@ async function render(focus=false) {
   if (token!==revision) return;
   topbar.hidden=takingExam;
   app.innerHTML=view;
+  const printedSheet=app.querySelector("[data-pdf-url]");
+  if (printedSheet) import("./printed-reader.mjs?v=54").then(reader=>{
+    if (printedSheet.isConnected) reader.show(printedSheet);
+  }).catch(()=>{
+    if (printedSheet.isConnected) printedSheet.querySelector("[role=status]").textContent="试卷阅读器暂时无法加载，请检查网络后重新打开。";
+  });
   const target=currentAttempt();
   for (const photos of app.querySelectorAll("[data-photo-task]")) {
     const number=Number(photos.dataset.photoTask);
@@ -714,7 +766,7 @@ document.querySelector("#score-entry-form").addEventListener("submit",event=>{
     return;
   }
   scoreDialog.close();
-  if (route().screen==="result"&&route().id===a.id) render();
+  if (route().id===a.id&&["exam","result"].includes(route().screen)) render();
   else go("result",a.id);
 });
 clearScore.addEventListener("click",()=>{
@@ -739,7 +791,8 @@ async function deletePaperRecords(id, section) {
   await clearAttemptMedia(records);
   const removedIds=new Set(records.map(a=>a.id));
   const remaining=attempts.filter(a=>!removedIds.has(a.id));
-  const release=!remaining.some(a=>a.paper.id===id);
+  if (!section) saveInterview(id,null);
+  const release=!remaining.some(a=>a.paper.id===id)&&!Object.keys(interviewRecord(id).answers).length;
   if (release) {
     const selected=readSelectedPapers().filter(p=>p.id!==id);
     localStorage.setItem(selectedPapersKey,JSON.stringify(selected));
@@ -761,8 +814,8 @@ async function deletePaperRecords(id, section) {
 async function removePaperHistory(id) {
   const paper=findPaper(id);
   if (!paper || busy || dialog.open) return;
-  const hasAnswers=attempts.some(a=>a.paper.id===id);
-  const description=hasAnswers?"将删除本机保存的本卷行测和申论作答、照片及成绩。":"将从考试记录移除这套试卷。";
+  const hasAnswers=attempts.some(a=>a.paper.id===id)||Object.keys(interviewRecord(id).answers).length;
+  const description=hasAnswers?"将删除本机保存的本卷作答、照片及成绩。":"将从考试记录移除这套试卷。";
   busy=true;
   try {
     if (!await confirm("删除试卷使用记录",paper.title+"。"+description+"可在试卷大厅重新选用此卷。","确认删除")) return;
@@ -853,8 +906,9 @@ async function finish(a, bank, foreground=true) {
   save();
   if (foreground) {
     if (dialog.open) dialog.close("cancel");
-    go("result",a.id);
-    if (route().screen==="result") render();
+    const destination=a.section==="objective"?"exam":"result";
+    if (route().screen===destination&&route().id===a.id) render(true);
+    else go(destination,a.id);
   } else if (route().screen==="hall") render();
   offerGrade(a,foreground);
 }
@@ -1224,14 +1278,14 @@ async function restore(input) {
       if (findAttempt(a.id)) continue;
       const bank=await getPack(a.paper,true);
       a.marks=Object.fromEntries(Object.entries(a.marks||{}).filter(([id,on])=>/^[1-9]\d{0,2}$/.test(id)&&on===true));
-      a.current=Math.min(a.current,itemList(bank,a.section).length);
+      a.current=Math.max(1,Math.min(a.current,itemList(bank,a.section).length));
       a.consent=false;
       a.inkDrafts={};
       a.photoDrafts={};
       delete a.recognizedAnswers;
       if (!hasManualScore(a)) delete a.manualScore;
       a.manualOnly=a.manualOnly===true&&a.submittedAt!==null&&hasManualScore(a);
-      if (a.manualOnly) a.grade=null;
+      if (a.manualOnly || (a.section==="objective"&&a.paperWriting===true)) a.grade=null;
       else if (a.submittedAt!==null && a.section==="objective") a.grade=window.XiangExam.gradeObjective(bank,a.answers);
       else if (a.submittedAt!==null && a.section==="essay") {
         if (a.grade?.kind==="ai") {
@@ -1274,7 +1328,7 @@ document.addEventListener("click",async event=>{
   }
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
-  const {selectPaper:selection,start,id,download,restart,jump,letter,grade,bookPage,essayScroll}=button.dataset;
+  const {selectPaper:selection,start,id,download,restart,grade,bookPage,essayScroll}=button.dataset;
   if (button.id==="refresh") return checkUpdates(button);
   if (button.hasAttribute("data-update") && updateReady) {
     button.disabled=true;
@@ -1308,6 +1362,7 @@ document.addEventListener("click",async event=>{
     return selectPaper(selection);
   }
   if (button.dataset.deletePaperHistory) return removePaperHistory(button.dataset.deletePaperHistory);
+  if (button.dataset.interviewGrade) return gradeInterview(button.dataset.interviewGrade);
   if (button.dataset.deleteAttempt) return removeAttempt(button.dataset.deleteAttempt);
   if (button.dataset.manualPaper) return openScoreEntry(findPaper(button.dataset.manualPaper),button.dataset.manualSection);
   if (button.dataset.manualResult) {
@@ -1352,7 +1407,7 @@ document.addEventListener("click",async event=>{
       const message=(restart?"将新建一次考试。原记录仍可随备份导出。"+
         (paper.version!==original.paper.version?"新考试使用当前发布的 V"+paper.version+" 试卷。":""):"")+
         "时长 "+sections[section].minutes+" 分钟，切到后台也会继续计时。"+
-        (isEssay?" 请用纸笔作答并扫描答卷。开始计时即同意交卷后（含到时自动交卷）将答卷扫描件和校对文字发给英伟达识别和评分。":"");
+        (isEssay?" 请用纸笔作答并扫描答卷。开始计时即同意交卷后（含到时自动交卷）将答卷扫描件和校对文字发给英伟达识别和评分。":" 请在纸上作答。");
       if (!await confirm((restart?"重新开始":"开始")+sections[section].short,message,"开始计时")) return;
       const a=makeAttempt(paper,section);
       a.consent=isEssay;
@@ -1375,7 +1430,7 @@ document.addEventListener("click",async event=>{
     return;
   }
   if (bookPage) {
-    const pages=window.XiangPaper.pages(examLayouts.get(bank)||bank,a.section).length;
+    const pages=objectivePages(a,examLayouts.get(bank)||bank);
     const page=Number(bookPage);
     if (page>=1&&page<=pages) {
       if (a.submittedAt!==null) a.reviewPage=page;
@@ -1385,31 +1440,15 @@ document.addEventListener("click",async event=>{
     return;
   }
   if (button.hasAttribute("data-recognize") && a.submittedAt===null) return previewInk(a,button);
-  if (jump && +jump>=1 && +jump<=itemList(bank,a.section).length) {
-    a.current=+jump;
-    save();
-    await render();
-    app.querySelector("#question-title")?.focus();
-    return;
-  }
   if (a.submittedAt!==null) return;
   if (Date.now()>=a.deadline) return finish(a,bank);
-  if (letter && /^[A-D]$/.test(letter)) {
-    if (a.answers[a.current]===letter) delete a.answers[a.current]; else a.answers[a.current]=letter;
-    save();
-    await render();
-    app.querySelector('[data-letter="'+letter+'"]')?.focus({preventScroll:true});
-  } else if (button.hasAttribute("data-mark")) {
-    a.marks[a.current]=!a.marks[a.current];
-    save();
-    await render();
-    app.querySelector("[data-mark]")?.focus({preventScroll:true});
-  } else if (button.hasAttribute("data-submit")) {
+  if (button.hasAttribute("data-submit")) {
     if (window.XiangPhotos.whenReady(a.id)) return flash("正在保存答卷扫描件，请稍候。");
     const missing=itemList(bank,a.section).length-totalAnswered(a);
     const isEssay=a.section==="essay";
-    const message=(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+
-      (isEssay?" 联网后将答卷扫描件及校对文字发送给英伟达识别和评分。扫描件与成绩保存在本机。":" 交卷后立即判分。");
+    const message=isEssay?(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+
+      " 联网后将答卷扫描件及校对文字发送给英伟达识别和评分。扫描件与成绩保存在本机。":
+      "交卷后停止计时并打开答案解析。可对照纸上答案核分，再手动录入成绩。";
     if (!await confirm("确认交卷",message,isEssay?"交卷并评分":"确认交卷")) return;
     a.consent=isEssay;
     await finish(a,bank);
@@ -1418,6 +1457,19 @@ document.addEventListener("click",async event=>{
 
 app.addEventListener("input",event=>{
   const editor=event.target;
+  if (editor.hasAttribute("data-interview-answer")) {
+    const {id}=route();
+    const record=interviewRecord(id);
+    const answers={...record.answers,[editor.dataset.interviewAnswer]:editor.value};
+    try {
+      saveInterview(id,{answers});
+      interviewErrors.delete(id);
+      app.querySelector("#interview-status").textContent="";
+      app.querySelectorAll(".interview-book .analysis").forEach(item=>item.remove());
+      app.querySelector("[data-interview-grade]").textContent="提交面试评分";
+    } catch { flash("面试作答暂未保存，请检查本机存储。"); }
+    return;
+  }
   if (!editor.hasAttribute("data-essay-answer")) return;
   const a=currentAttempt();
   if (!a || a.submittedAt!==null || Date.now()>=a.deadline) return;
@@ -1433,14 +1485,6 @@ app.addEventListener("input",event=>{
 });
 app.addEventListener("change",async event=>{
   const file=event.target;
-  if (file.dataset.blankId) {
-    const a=currentAttempt(), id=Number(file.dataset.blankId);
-    if(!a||a.submittedAt!==null||a.section!=="objective") return;
-    if(Date.now()>=a.deadline) return finish(a,packs.get(keyOf(a.paper)));
-    if(/^[A-D]$/.test(file.value)) a.answers[id]=file.value; else delete a.answers[id];
-    file.closest(".choice-blank").classList.toggle("answered",!!file.value);
-    a.current=id; updateProgress(a); save(); return;
-  }
   if (file.id==="backup-file") return restore(file);
   if (file.hasAttribute("data-use-transcription")) {
     const a=currentAttempt();

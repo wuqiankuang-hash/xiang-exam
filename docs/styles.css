@@ -275,6 +275,31 @@ dialog::backdrop { background:#102b20a6 }
 .book-analysis dl {margin:7px 0 0;}
 .book-analysis dt {font-weight:700}
 .book-analysis dd {margin:0 0 7px;white-space:pre-wrap}
+.paper-writing-note,.review-legend {max-width:930px;margin:0 auto 12px;font-size:.92rem;}
+.review-legend {display:flex;flex-wrap:wrap;gap:6px;padding:0;list-style:none;}
+.review-legend li,.book-analysis .review-answer {display:inline-block;padding:3px 9px;border-radius:4px;}
+.review-answer {color:#18583a;background:#e2f3e6;}
+.review-detail {color:#244f88;background:#ebf2fd;}
+.review-method {color:#593589;background:#f1eafb;}
+.review-mistake {color:#794210;background:#fff1d8;}
+.book-analysis dl>div {margin:5px 0;padding:7px 10px;border-inline-start:3px solid currentColor;border-radius:3px;}
+.printed-pdf {padding:0;width:min(100%,900px);margin-inline:auto;overflow:hidden;}
+.printed-page {position:relative;width:100%;aspect-ratio:595.28 / 841.89;background:white;}
+.printed-page canvas {width:100%;height:100%;display:block;}
+.printed-page canvas[hidden] {display:none;}
+.printed-loading {position:absolute;inset:16px 16px auto;text-align:center;}
+.printed-highlights {position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;}
+.printed-highlights i {position:absolute;border-radius:2px;box-shadow:0 0 0 1px currentColor;background:currentColor;opacity:.29;}
+.highlight-0 {color:#6ebb8c;}
+.highlight-1 {color:#7eaffe;}
+.highlight-2 {color:#bd9bec;}
+.highlight-3 {color:#f6bd5b;}
+.printed-key ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;list-style:none;padding:0;}
+.printed-key li {display:flex;justify-content:space-between;align-items:center;gap:4px;padding:3px 6px;border-bottom:1px solid var(--line);font-size:.82rem;}
+.printed-key li strong {background:#e2f3e6;color:#18583a;padding:0 5px;border-radius:3px;}
+.interview-book textarea {display:block;width:100%;min-height:9em;resize:vertical;-webkit-user-select:text;user-select:text;}
+.interview-submit {margin-top:20px;}
+.interview-submit [role=status]:empty {display:none;}
 .essay-question h3 small {font-size:.72em;margin-left:.35em}
 .essay-question .stem {font:inherit;margin:0 0 8px}
 .essay-instructions {font-size:.92em;color:#282c28;margin:0 0 16px}

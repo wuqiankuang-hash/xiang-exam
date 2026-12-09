@@ -3,7 +3,12 @@
 const html=s=>String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const chapterNumbers=["一","二","三","四","五","六","七","八"];
 function pages(bank, section) {
-  if (bank.paperFormat==="text-pages-v1" && section==="objective") return bank.choiceBlanks || [];
+  if (section==="objective") {
+    const anchors=bank.choiceBlanks||bank.optionAreas;
+    if (anchors?.flat().length) return anchors.filter(page=>page.length);
+    return Array.from({length:Math.ceil(bank.questions.length/5)},(_,index)=>
+      bank.questions.slice(index*5,index*5+5).map(question=>[question.id]));
+  }
   return bank.book?.[section]||[];
 }
 function pageForChoice(bank,id) {
@@ -12,28 +17,22 @@ function pageForChoice(bank,id) {
   const index=anchors.findIndex(page=>page.some(([question])=>question===id));
   return index<0?1:index+1;
 }
-function pager(position,total) {
+function pager(position,total,label="试卷") {
   return '<div class="book-pager"><button class="button secondary" data-book-page="'+(position-1)+'" '+
-    (position<=1?"disabled":"")+'>上一页</button><span>试卷 '+position+' / '+total+' 页</span>'+
+    (position<=1?"disabled":"")+'>上一页</button><span>'+label+' '+position+' / '+total+' 页</span>'+
     '<button class="button secondary" data-book-page="'+(position+1)+'" '+(position>=total?"disabled":"")+'>下一页</button></div>';
-}
-function dropdown(attempt,id) {
-  const current=attempt.answers[id]||"";
-  return '<label class="choice-blank '+(current?"answered":"")+'">'+
-    '<span aria-hidden="true">（</span><select aria-label="第 '+id+' 题选项" data-blank-id="'+id+'">'+
-    '<option value=""> </option>'+Array.from("ABCD",letter=>'<option value="'+letter+'"'+
-      (current===letter?" selected":"")+'>'+letter+'</option>').join("")+
-    '</select><span aria-hidden="true">）</span></label>';
 }
 function sourceLine(item) {
   const s=item.source;
   if (!s || typeof s.label!=="string" || typeof s.url!=="string" || !s.url.startsWith("https://")) return "";
   return '<p class="question-source">题源　<a href="'+html(s.url)+'" target="_blank" rel="noopener noreferrer">'+html(s.label)+'</a>　'+html(s.locator)+'</p>';
 }
-function answerReview(attempt,q) {
-  return '<p class="book-response">你的作答 '+(html(attempt.answers[q.id])||"未作答")+'</p>'+
-    '<section class="book-analysis"><h4>正确答案 '+html(q.answer)+'</h4><h4>答案解析</h4><dl>'+
-    Object.entries(q.analysis).map(([title,detail])=>'<div><dt>'+html(title)+'</dt><dd>'+html(detail)+'</dd></div>').join("")+
+function answerReview(q) {
+  return '<section class="book-analysis"><h4 class="review-answer">正确答案 '+html(q.answer)+'</h4><dl>'+
+    Object.entries(q.analysis||{}).map(([title,detail])=>{
+      const style=/易错|误选|错误/.test(title)?"mistake":/通法|通用|速解|快速/.test(title)?"method":"detail";
+      return '<div class="review-'+style+'"><dt>'+html(title)+'</dt><dd>'+html(detail)+'</dd></div>';
+    }).join("")+
     '</dl></section>';
 }
 function objectiveText(attempt,bank,position,anchors,materialView) {
@@ -54,21 +53,19 @@ function objectiveText(attempt,bank,position,anchors,materialView) {
       id>101&&index===0?'<details class="book-repeat"><summary>查看本组资料</summary>'+materialView(id)+'</details>':"";
     return heading+material+'<section class="book-question" aria-label="第 '+id+' 题">'+
       '<span class="book-number" aria-hidden="true">'+id+'.</span><div class="book-question-body">'+
-      '<p class="book-stem">'+html(q.stem)+(review?"":" "+dropdown(attempt,id))+'</p>'+diagram+
+      '<p class="book-stem">'+html(q.stem)+'</p>'+diagram+
       '<ul class="book-options'+optionStyle+'">'+optionsList+'</ul>'+sourceLine(q)+
-      (review?answerReview(attempt,q):"")+'</div></section>';
+      (review?answerReview(q):"")+'</div></section>';
   }).join("");
   return '<article class="paper-sheet readable-sheet" aria-label="行测试卷第 '+position+' 页">'+
     (position===1?'<header class="paper-title"><h2>行政职业能力测验</h2><p>'+bank.questions.length+
-      ' 题'+(review?"":"　按题干括号选择 A–D")+'</p></header>':"")+items+'</article>';
+      ' 题</p></header>':"")+items+'</article>';
 }
 function pageView(attempt,bank,position,materialView) {
   const {section}=attempt;
   const image=pages(bank,section)[position-1];
   if (!image) return "";
-  const locations=section==="objective"?bank.optionAreas?.[position-1]||[]:[];
-  const blanks=section==="objective" ? bank.choiceBlanks?.[position-1] || [] : [];
-  if (blanks.length||locations.length) return objectiveText(attempt,bank,position,blanks.length?blanks:locations,materialView);
+  if (section==="objective") return objectiveText(attempt,bank,position,image,materialView);
   return '<figure class="paper-sheet book-sheet"><img src="'+image+'" alt="原版'+
     (section==="essay"?"申论":"行测")+'试卷第 '+position+' 页"></figure>';
 }
