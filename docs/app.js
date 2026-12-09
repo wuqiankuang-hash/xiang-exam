@@ -21,6 +21,8 @@ const selectedPapersKey = "xiang-exam-selected-papers-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewAccessKey = "xiang-exam-review-access-v1";
+const reviewToken = /^[a-f0-9]{64}$/;
+const appVersion = 52;
 const packs = new Map();
 const examLayouts = new WeakMap();
 const runningGrades = new Map();
@@ -797,17 +799,21 @@ function showUpdate() {
   updates.hidden=!updateReady||topbar.hidden;
   updates.innerHTML=updateReady?'<span>软件有新版本</span><button class="button secondary" data-update>更新应用</button>':"";
 }
-function softwareUpdateStatus() {
-  let timeout;
-  const check=async()=>{
-    const registration=await navigator.serviceWorker?.getRegistration();
-    if (!registration) return "unavailable";
-    await registration.update();
-    if (updateReady || registration.waiting) return "available";
-    return registration.installing ? "installing" : "current";
-  };
-  const deadline=new Promise(resolve=>{timeout=setTimeout(()=>resolve("failed"),8000);});
-  return Promise.race([check(),deadline]).catch(()=>"failed").finally(()=>clearTimeout(timeout));
+async function softwareUpdateStatus() {
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),8000);
+  try {
+    const response=await fetch("./sw.js?check="+Date.now(),{cache:"no-store",signal:controller.signal});
+    if (!response.ok) return "failed";
+    const version=Number((await response.text()).match(/"xiang-exam-shell-v(\d+)"/)?.[1]);
+    if (!Number.isSafeInteger(version) || version<appVersion) return "failed";
+    if (version===appVersion) return "current";
+    updateReady=true;
+    showUpdate();
+    navigator.serviceWorker?.getRegistration().then(registration=>registration?.update()).catch(()=>{});
+    return "available";
+  } catch { return "failed"; }
+  finally { clearTimeout(timeout); }
 }
 
 async function checkUpdates(button) {
@@ -826,9 +832,7 @@ async function checkUpdates(button) {
     const catalogMessage=papers===undefined?"试卷目录检查失败":papers?"试卷目录已更新":"试卷目录已是最新";
     const softwareMessages={
       available:"发现软件更新，请点「更新应用」",
-      installing:"软件更新正在准备",
       current:"软件已是最新",
-      unavailable:"软件更新可通过刷新页面获取",
       failed:"软件版本检查失败",
     };
     updateStatus.textContent=catalogMessage+"。"+softwareMessages[updateReady?"available":software]+"。";
@@ -873,21 +877,51 @@ async function endpointConfig() {
   return endpoint;
 }
 
+function saveReviewAccess(token) {
+  reviewAccess=token;
+  try { localStorage.setItem(reviewAccessKey,JSON.stringify(token)); } catch {}
+}
+
+function handleReviewAddress() {
+  if (!location.hash.startsWith("#review=")) return false;
+  const token=location.hash.slice("#review=".length);
+  history.replaceState(history.state,"","#history");
+  if (!reviewToken.test(token)) {
+    flash("个人评阅地址无效，请重新打开完整地址。");
+    return true;
+  }
+  if (!reviewToken.test(reviewAccess)) saveReviewAccess(token);
+  flash("已在本设备连接个人评阅。");
+  return true;
+}
+
 function requestReviewAccess() {
-  if (/^[a-f0-9]{64}$/.test(reviewAccess)) return Promise.resolve(reviewAccess);
+  if (reviewToken.test(reviewAccess)) return Promise.resolve(reviewAccess);
   const popup=document.querySelector("#review-access");
-  const input=document.querySelector("#review-access-code");
+  const status=document.querySelector("#review-link-status");
+  const connect=document.querySelector("#connect-review");
   if (popup.open) return Promise.resolve("");
   return new Promise(resolve=>{
-    input.value="";
-    popup.returnValue="cancel";
+    status.textContent="";
+    connect.onclick=async()=>{
+      connect.disabled=true;
+      try {
+        const address=new URL((await navigator.clipboard.readText()).trim());
+        if (!popup.open) return;
+        const appPath=new URL("./",location.href).pathname;
+        const token=address.hash.startsWith("#review=")?address.hash.slice("#review=".length):"";
+        if (address.origin!==location.origin || ![appPath,appPath+"index.html"].includes(address.pathname) || !reviewToken.test(token)) {
+          throw new Error("invalid_review_address");
+        }
+        saveReviewAccess(token);
+        popup.close();
+      } catch {
+        status.textContent="未能读取个人评阅地址。请复制完整地址，点「连接评阅」，并允许粘贴。";
+      } finally { connect.disabled=false; }
+    };
     popup.addEventListener("close",()=>{
-      const value=input.value.trim();
-      input.value="";
-      if (popup.returnValue!=="proceed" || !/^[a-f0-9]{64}$/.test(value)) return resolve("");
-      reviewAccess=value;
-      try { localStorage.setItem(reviewAccessKey,JSON.stringify(value)); } catch {}
-      resolve(value);
+      connect.onclick=null;
+      resolve(reviewToken.test(reviewAccess)?reviewAccess:"");
     },{once:true});
     popup.showModal();
   });
@@ -910,7 +944,7 @@ async function sendGrading(endpoint, access, a, answers, ink) {
         reviewAccess="";
         try { localStorage.removeItem(reviewAccessKey); } catch {}
       }
-      throw new Error("评阅连接码无效，请重新发起评分并输入连接码。");
+      throw new Error("本设备的评阅连接已失效。请用个人评阅地址重新连接。");
     }
     if (response.status===504) throw new Error("本次评阅等待超时。答卷已保存，可重试。");
     throw new Error(response.status===429?"评阅请求较多，请稍后重试。":
@@ -964,9 +998,9 @@ async function offerGrade(a, manual=false) {
     return;
   }
   const access=await (manual?requestReviewAccess():Promise.resolve(reviewAccess));
-  if (!/^[a-f0-9]{64}$/.test(access)) {
+  if (!reviewToken.test(access)) {
     if (!manual) {
-      a.error="首次使用个人评阅，请点「重新发起评分」完成连接。原答卷已保存。";
+      a.error="本设备尚未连接个人评阅。原答卷已保存。";
       save();
       if(route().screen==="result" && route().id===a.id) render();
     }
@@ -1228,7 +1262,7 @@ document.addEventListener("click",async event=>{
     try {
       await window.XiangPhotos.whenReady(currentAttempt()?.id);
       await window.XiangInk.flushWrites();
-      location.reload();
+      location.replace(new URL("./?refresh="+Date.now()+location.hash,location.href));
     } catch {
       flash("答卷暂未保存，请稍后再更新。");
       button.disabled=false;
@@ -1402,13 +1436,14 @@ app.addEventListener("change",async event=>{
   }
 });
 document.querySelector(".skip-link").addEventListener("click",event=>{event.preventDefault();app.focus();});
-window.addEventListener("hashchange",()=>render(true));
+window.addEventListener("hashchange",()=>{handleReviewAddress();render(true);});
 window.addEventListener("online",()=>{
   tried.clear();
   attempts.forEach(a=>offerGrade(a));
   updateCatalog().then(refreshCatalogView);
 });
 window.addEventListener("storage",event=>{
+  if (event.key===reviewAccessKey) reviewAccess=read(reviewAccessKey,"");
   if (event.key===privateCatalogKey) { mergeCatalog(); if (route().screen==="hall") render(); }
   if ([usageKey,deletedUsageKey].includes(event.key)&&["hall","history"].includes(route().screen)) render();
   if (event.key===selectedPapersKey) {
@@ -1422,7 +1457,32 @@ window.addEventListener("storage",event=>{
 });
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){timer();expiredAttempts();}});
 
+async function initReviewWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    let controlled=!!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{
+      if (controlled) {
+        softwareUpdateStatus().then(status=>{
+          if (status==="available" && !document.querySelector("#refresh").disabled) {
+            updateStatus.textContent="发现软件更新，请点「更新应用」。";
+          }
+        });
+      }
+      controlled=true;
+    });
+    await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});
+  } catch {}
+}
+
 async function init() {
+  const openingReview=handleReviewAddress();
+  const address=new URL(location.href);
+  if (address.searchParams.has("refresh")) {
+    address.searchParams.delete("refresh");
+    history.replaceState(history.state,"",address.href);
+  }
+  initReviewWorker();
   const activePaper=currentAttempt()?.paper;
   const missingLayout=activePaper && !catalog.some(p=>p.id===activePaper.id &&
     (p.version===activePaper.version && p.layoutFor!==undefined || p.layoutFor?.includes(activePaper.version)));
@@ -1431,21 +1491,8 @@ async function init() {
   await expiredAttempts();
   await render();
   if (!refreshNow) updateCatalog().then(refreshCatalogView);
-  attempts.forEach(a=>offerGrade(a));
+  if (!openingReview) attempts.forEach(a=>offerGrade(a));
   setInterval(()=>{timer();expiredAttempts();},1000);
-  if (!("serviceWorker" in navigator)) return;
-  try {
-    let controlled=!!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener("controllerchange",()=>{
-      if (controlled) {
-        updateReady=true;
-        showUpdate();
-        updateStatus.textContent=updateStatus.textContent.replace("软件更新正在准备","发现软件更新，请点「更新应用」");
-      }
-      controlled=true;
-    });
-    await navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"});
-  } catch {}
 }
 init();
 })();

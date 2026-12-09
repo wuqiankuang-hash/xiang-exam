@@ -1,9 +1,9 @@
-const CACHE = "xiang-exam-shell-v51";
+const CACHE = "xiang-exam-shell-v52";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;
 const SHELL = [
-  ENTRY, "./forecast-2027.html", "./forecast-2027.csv", "./styles.css?v=50", "./scan.css", "./core.js", "./pen.js", "./scan.js", "./photos.js", "./paper.js", "./app.js?v=51", "./manifest.webmanifest",
+  ENTRY, "./forecast-2027.html", "./forecast-2027.csv", "./styles.css?v=50", "./scan.css", "./core.js", "./pen.js", "./scan.js", "./photos.js", "./paper.js", "./app.js?v=52", "./manifest.webmanifest",
   "./icon-180.png", "./icon-192.png", "./icon-512.png"
 ];
 
@@ -22,12 +22,20 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
-  const path = new URL(request.url).pathname;
+  const url = new URL(request.url);
+  const path = url.pathname;
   if (((path.startsWith(SCOPE_PATH+"papers/") && /\.(exam|solutions)\.pdf$/.test(path)) || (path.startsWith(SCOPE_PATH+"printed/") && /\/\d{2}\.pdf$/.test(path))) && !request.headers.has("Range")) {
     event.respondWith(caches.open("xiang-exam-print-v1").then(async cache=>(await cache.match(request))||fetch(request)));
     return;
   }
   if (request.mode === "navigate" && (path===SCOPE_PATH || path===ENTRY_PATH)) {
+    if (url.searchParams.has("refresh")) {
+      event.respondWith(fetch(request,{cache:"reload"}).then(response=>{
+        if (!response.ok) throw new Error("Cannot refresh app");
+        return response;
+      }).catch(async()=>await caches.match(ENTRY,{cacheName:CACHE}) || Response.error()));
+      return;
+    }
     event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(ENTRY)) || fetch(request)));
     return;
   }

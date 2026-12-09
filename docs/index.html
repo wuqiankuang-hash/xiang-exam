@@ -17,7 +17,7 @@
 <script src="./scan.js" defer></script>
 <script src="./photos.js" defer></script>
 <script src="./paper.js" defer></script>
-<script src="./app.js?v=51" defer></script>
+<script src="./app.js?v=52" defer></script>
 </head>
 <body>
 <div id="application-shell">
@@ -71,14 +71,12 @@
 </dialog>
 <dialog id="review-access" aria-labelledby="review-access-title">
   <h2 id="review-access-title">连接个人申论评阅</h2>
-  <p>评阅使用英伟达识别手写答案并给出估分和修改建议。连接码只需在本设备输入一次。</p>
+  <p>复制你的个人评阅地址，再点击「连接评阅」。同一设备只需连接一次。</p>
+  <p id="review-link-status" role="status"></p>
   <form method="dialog">
-    <label for="review-access-code">评阅连接码</label>
-    <input id="review-access-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"
-      inputmode="text" pattern="[a-f0-9]{64}" required autofocus>
     <div class="actions">
-      <button value="cancel" formnovalidate class="button secondary">返回</button>
-      <button value="proceed" class="button primary">连接并评阅</button>
+      <button value="cancel" class="button secondary">返回</button>
+      <button id="connect-review" type="button" class="button primary">连接评阅</button>
     </div>
   </form>
 </dialog>
