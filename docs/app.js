@@ -22,7 +22,7 @@ const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 57;
+const appVersion = 58;
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
@@ -572,36 +572,56 @@ function examBook(a, bank) {
   if (!pages) return null;
   const review=a.submittedAt!==null;
   const printed=window.XiangPrintedPages?.[a.paper.id];
-  const position=Math.min(review?a.reviewPage||1:a.bookPage||window.XiangPaper.pageForChoice(bank,a.current),pages);
+  const inline=review&&window.XiangPrintedReview?.[a.paper.id];
+  const position=Math.min(review?(inline?a.reviewSheet:a.reviewPage)||1:a.bookPage||window.XiangPaper.pageForChoice(bank,a.current),pages);
   const progress=review?'<ul class="review-legend" aria-label="解析标记"><li class="review-answer">正确答案</li>'+
     '<li class="review-detail">详解与选项比较</li><li class="review-method">通法与速解</li><li class="review-mistake">易错点</li></ul>':
     '<p class="paper-writing-note">请在纸上作答，交卷后可查看解析并手动录入成绩。</p>';
   const pager=window.XiangPaper.pager(position,pages,review?"解析":"试卷");
-  const sheet=printed?printedObjectiveSheet(a,printed,position):window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true));
-  const quick=review?window.XiangQuickMath?.view(a.paper.id)||"":"";
+  const sheet=inline?printedQuestionReview(a,printed,inline,position):
+    printed?printedObjectiveSheet(a,review?printed.analysisStart+position-1:position):window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true));
+  const quick=review?window.XiangQuickMath?.view(a.paper.id,inline?.[0])||"":"";
   return bookHeading(a)+progress+quick+pager+sheet+pager;
 }
 
 function objectivePages(a,bank) {
   const printed=window.XiangPrintedPages?.[a.paper.id];
   if (!printed) return window.XiangPaper.pages(bank,"objective").length;
-  return a.submittedAt===null?printed.examEnd:printed.analysisEnd-printed.analysisStart+1;
+  return a.submittedAt===null?printed.examEnd:window.XiangPrintedReview?.[a.paper.id]?.[0].length||
+    printed.analysisEnd-printed.analysisStart+1;
 }
 
-function printedObjectiveSheet(a,printed,position) {
-  const review=a.submittedAt!==null;
-  if (review&&position===1) {
-    return '<article class="paper-sheet readable-sheet printed-key"><h2>行测答案速查</h2><ol>'+
-      [...printed.key].map((letter,index)=>'<li><span>第 '+(index+1)+' 题</span><strong>'+letter+'</strong></li>').join("")+
-      '</ol></article>';
-  }
-  const page=review?printed.analysisStart+position-1:position;
-  const marks=review?(printed.marks[page]??[]):[];
-  return '<figure class="paper-sheet printed-pdf" data-pdf-url="'+printedPdfPath(a.paper.id)+'" data-pdf-page="'+page+'">'+
-    '<div class="printed-page"><canvas hidden role="img" aria-label="行测'+(review?"解析":"试卷")+'第 '+position+' 页"></canvas>'+
-    '<div class="printed-highlights" aria-hidden="true">'+marks.map(([style,x,y,w,h])=>
-      '<i class="highlight-'+style+'" style="left:'+x/100+'%;top:'+y/100+'%;width:'+w/100+'%;height:'+h/100+'%"></i>').join("")+
-    '</div><p class="printed-loading" role="status">正在打开试卷…</p></div></figure>';
+function printedObjectiveSheet(a,position) {
+  return '<figure class="paper-sheet printed-pdf" data-pdf-url="'+printedPdfPath(a.paper.id)+'" data-pdf-page="'+position+'">'+
+    '<div class="printed-page"><canvas hidden role="img" aria-label="行测试卷第 '+position+' 页"></canvas>'+
+    '<p class="printed-loading" role="status">正在打开试卷…</p></div></figure>';
+}
+
+function reviewClips(parts,label,markMap={}) {
+  return parts.map(([page,top,bottom],index)=>{
+    const height=bottom-top;
+    const highlights=(markMap[page]||[]).map(([style,x,y,width,h])=>
+      ({style,x:x*.059528-40,y:y*.084189-top,w:width*.059528,h:h*.084189})).filter(mark=>mark.y>=0&&mark.y+mark.h<=height);
+    return '<div class="printed-clip" data-clip-page="'+page+'" data-clip-top="'+top+'" data-clip-bottom="'+bottom+'" style="aspect-ratio:517 / '+height+'">'+
+      '<canvas hidden role="img" aria-label="'+label+(parts.length>1?'，第 '+(index+1)+' 段':'')+'"></canvas>'+
+      '<div class="printed-highlights" aria-hidden="true">'+highlights.map(({style,x,y,w,h})=>'<i class="highlight-'+style+
+        '" style="left:'+x/5.17+'%;top:'+100*y/height+'%;width:'+w/5.17+'%;height:'+100*h/height+'%"></i>').join("")+'</div>'+
+      '<p class="printed-loading" role="status">正在打开…</p></div>';
+  }).join("");
+}
+
+function printedQuestionReview(a,printed,[groups,entries,materials],position) {
+  return '<article class="paper-sheet readable-sheet printed-review" data-review-pdf="'+printedPdfPath(a.paper.id)+'" aria-label="行测逐题解析">'+
+    groups[position-1].map(number=>{
+      const [question,analysis]=entries[number];
+      const first=number>=101?101+5*Math.floor((number-101)/5):0;
+      return '<section class="printed-review-question" id="review-question-'+number+'" aria-labelledby="review-title-'+number+'" tabindex="-1">'+
+        '<h2 class="visually-hidden" id="review-title-'+number+'">第 '+number+' 题</h2>'+
+        (first?'<details class="review-source"'+(first===number?' open':'')+'><summary>查看第 '+first+'—'+(first+4)+' 题共用资料</summary>'+
+          reviewClips(materials[first],"共用资料")+'</details>':'')+reviewClips(question,"第 "+number+" 题题目和选项")+
+        '<section class="printed-review-detail"><h3>答案解析 <span class="review-answer">正确答案 '+printed.key[number-1]+'</span></h3>'+
+        reviewClips(analysis,"第 "+number+" 题原解析",printed.marks)+(window.XiangQuickMath?.question(a.paper.id,number)||"")+'</section></section>';
+    }).join("")+'</article>';
 }
 
 function exam(a, bank) {
@@ -750,10 +770,16 @@ async function render(focus=false) {
   app.innerHTML=view;
   if (recordSync&&screen==="history") showSyncStatus();
   const printedSheet=app.querySelector("[data-pdf-url]");
-  if (printedSheet) import("./printed-reader.mjs?v=54").then(reader=>{
+  if (printedSheet) import("./printed-reader.mjs?v=58").then(reader=>{
     if (printedSheet.isConnected) reader.show(printedSheet);
   }).catch(()=>{
     if (printedSheet.isConnected) printedSheet.querySelector("[role=status]").textContent="试卷阅读器暂时无法加载，请检查网络后重新打开。";
+  });
+  const questionReview=app.querySelector("[data-review-pdf]");
+  if (questionReview) import("./printed-reader.mjs?v=58").then(reader=>{
+    if (questionReview.isConnected) reader.showClips(questionReview);
+  }).catch(()=>{
+    if (questionReview.isConnected) for (const status of questionReview.querySelectorAll("[role=status]")) status.textContent="阅读器暂未加载，请重新打开本页。";
   });
   const target=currentAttempt();
   for (const photos of app.querySelectorAll("[data-photo-task]")) {
@@ -1537,9 +1563,15 @@ document.addEventListener("click",async event=>{
     const pages=objectivePages(a,examLayouts.get(bank)||bank);
     const page=Number(bookPage);
     if (page>=1&&page<=pages) {
-      if (a.submittedAt!==null) a.reviewPage=page;
+      if (a.submittedAt!==null) {
+        if (window.XiangPrintedReview?.[a.paper.id]) a.reviewSheet=page;
+        else a.reviewPage=page;
+      }
       else a.bookPage=page;
-      save();await render();window.scrollTo(0,0);
+      save();await render();
+      const question=button.dataset.reviewQuestion&&app.querySelector("#review-question-"+button.dataset.reviewQuestion);
+      if (question) { question.focus({preventScroll:true}); question.scrollIntoView({block:"start"}); }
+      else window.scrollTo(0,0);
     }
     return;
   }

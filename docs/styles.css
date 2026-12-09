@@ -306,9 +306,24 @@ dialog::backdrop { background:#102b20a6 }
 .highlight-1 {color:#7eaffe;}
 .highlight-2 {color:#bd9bec;}
 .highlight-3 {color:#f6bd5b;}
-.printed-key ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;list-style:none;padding:0;}
-.printed-key li {display:flex;justify-content:space-between;align-items:center;gap:4px;padding:3px 6px;border-bottom:1px solid var(--line);font-size:.82rem;}
-.printed-key li strong {background:#e2f3e6;color:#18583a;padding:0 5px;border-radius:3px;}
+.printed-review {padding:clamp(10px,3vw,28px);}
+.printed-review-question {padding:clamp(12px,2.4vw,24px) 0;border-bottom:1px solid var(--line);scroll-margin-top:12px;}
+.printed-review-question:last-child {border-bottom:0;}
+.printed-clip {position:relative;width:100%;overflow:hidden;background:#fff;}
+.printed-clip canvas {display:block;width:100%;height:100%;}
+.printed-clip canvas[hidden] {display:none;}
+.printed-clip .printed-loading {inset:3px 7px auto;font:14px/1.4 var(--ui);}
+.printed-review-detail {margin-top:9px;border-inline-start:3px solid #b8cdeb;padding-inline-start:clamp(7px,1.6vw,16px);}
+.printed-review-detail h3 {display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:0 0 7px;color:#244f88;font:700 1.02rem var(--ui);}
+.printed-review-detail .review-answer {padding:3px 7px;border-radius:4px;font-size:.86rem;}
+.review-source {padding:0 4px;margin:0 0 8px;background:#f4f7f9;}
+.review-source summary {min-height:42px;padding:9px 5px;color:#244f88;cursor:pointer;font:650 .92rem/1.4 var(--ui);}
+.quick-reasoning {padding:10px 12px;margin:0 0 10px;background:#f6f2fb;border-radius:4px;font:1rem/1.65 var(--ui);}
+.quick-reasoning h4 {margin:8px 0 0;color:#593589;font-size:1rem;}
+.quick-reasoning p {margin:0 0 6px;}
+.quick-reasoning p:last-child {margin-bottom:0;}
+.quick-reasoning ol {padding-inline-start:1.55em;margin:2px 0 7px;}
+.quick-reasoning li+li {margin-top:4px;}
 .interview-book textarea {display:block;width:100%;min-height:9em;resize:vertical;-webkit-user-select:text;user-select:text;}
 .interview-submit {margin-top:20px;}
 .interview-submit [role=status]:empty {display:none;}
