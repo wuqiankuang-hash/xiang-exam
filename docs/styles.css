@@ -312,6 +312,7 @@ dialog::backdrop { background:#102b20a6 }
 .quick-reasoning p:last-child {margin-bottom:0;}
 .quick-reasoning ol {padding-inline-start:1.55em;margin:2px 0 7px;}
 .quick-reasoning li+li {margin-top:4px;}
+.quick-calculation {margin-block:6px 8px;max-width:100%;}
 .interview-book textarea {display:block;width:100%;min-height:9em;resize:vertical;-webkit-user-select:text;user-select:text;}
 .interview-submit {margin-top:20px;}
 .interview-submit [role=status]:empty {display:none;}

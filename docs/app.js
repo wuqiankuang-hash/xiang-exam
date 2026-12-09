@@ -22,7 +22,7 @@ const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 60;
+const appVersion = 61;
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
@@ -728,7 +728,7 @@ function printedQuestionReview(a,printed,[groups,entries,materials],position) {
           reviewClips(materials[first],"共用资料")+'</details>':'')+reviewClips(question,"第 "+number+" 题题目和选项")+
         '<section class="printed-review-detail"><h3>答案解析 <span class="review-answer">正确答案 '+printed.key[number-1]+'</span></h3>'+
         reviewClips(analysis,"第 "+number+" 题原解析",printed.marks)+
-        (window.XiangObjectiveMethods?.question(a.paper.id,number)||"")+'</section></section>';
+        (window.XiangObjectiveMethods?.question(a.paper.id,number,parts=>reviewClips(parts,"第 "+number+" 题代入演算"))||"")+'</section></section>';
     }).join("")+'</article>';
 }
 
