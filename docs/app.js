@@ -20,9 +20,8 @@ const privateCatalogKey = "xiang-exam-private-catalog-v1";
 const selectedPapersKey = "xiang-exam-selected-papers-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
-const reviewAccessKey = "xiang-exam-review-access-v1";
-const reviewToken = /^[a-f0-9]{64}$/;
-const appVersion = 52;
+const reviewDeviceKey = "xiang-exam-review-device-approved";
+const appVersion = 53;
 const packs = new Map();
 const examLayouts = new WeakMap();
 const runningGrades = new Map();
@@ -37,7 +36,8 @@ let busy = false;
 let updateReady = false;
 let noticeTimer;
 let scoreEntry;
-let reviewAccess = read(reviewAccessKey, "");
+let deviceKeys;
+let deviceConnection;
 
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -856,7 +856,7 @@ async function finish(a, bank, foreground=true) {
     go("result",a.id);
     if (route().screen==="result") render();
   } else if (route().screen==="hall") render();
-  offerGrade(a);
+  offerGrade(a,foreground);
 }
 async function expiredAttempts() {
   for (const a of attempts.filter(a=>a.submittedAt===null && a.deadline<=Date.now())) {
@@ -877,85 +877,108 @@ async function endpointConfig() {
   return endpoint;
 }
 
-function saveReviewAccess(token) {
-  reviewAccess=token;
-  try { localStorage.setItem(reviewAccessKey,JSON.stringify(token)); } catch {}
-}
-
-function handleReviewAddress() {
-  if (!location.hash.startsWith("#review=")) return false;
-  const token=location.hash.slice("#review=".length);
-  history.replaceState(history.state,"","#history");
-  if (!reviewToken.test(token)) {
-    flash("个人评阅地址无效，请重新打开完整地址。");
-    return true;
-  }
-  if (!reviewToken.test(reviewAccess)) saveReviewAccess(token);
-  flash("已在本设备连接个人评阅。");
-  return true;
-}
-
-function requestReviewAccess() {
-  if (reviewToken.test(reviewAccess)) return Promise.resolve(reviewAccess);
-  const popup=document.querySelector("#review-access");
-  const status=document.querySelector("#review-link-status");
-  const connect=document.querySelector("#connect-review");
-  if (popup.open) return Promise.resolve("");
-  return new Promise(resolve=>{
-    status.textContent="";
-    connect.onclick=async()=>{
-      connect.disabled=true;
-      try {
-        const address=new URL((await navigator.clipboard.readText()).trim());
-        if (!popup.open) return;
-        const appPath=new URL("./",location.href).pathname;
-        const token=address.hash.startsWith("#review=")?address.hash.slice("#review=".length):"";
-        if (address.origin!==location.origin || ![appPath,appPath+"index.html"].includes(address.pathname) || !reviewToken.test(token)) {
-          throw new Error("invalid_review_address");
-        }
-        saveReviewAccess(token);
-        popup.close();
-      } catch {
-        status.textContent="未能读取个人评阅地址。请复制完整地址，点「连接评阅」，并允许粘贴。";
-      } finally { connect.disabled=false; }
+function readReviewDevice(create) {
+  return new Promise((resolve,reject)=>{
+    const open=indexedDB.open("xiang-exam-review-device",1);
+    open.onupgradeneeded=()=>open.result.createObjectStore("keys");
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result;
+      const transaction=db.transaction("keys",create?"readwrite":"readonly");
+      const store=transaction.objectStore("keys");
+      const request=store.get("device");
+      let keys;
+      request.onsuccess=()=>{
+        keys=request.result??create;
+        if (!request.result && create) store.add(create,"device");
+      };
+      transaction.onabort=()=>{db.close();reject(transaction.error);};
+      transaction.oncomplete=()=>{db.close();resolve(keys);};
     };
-    popup.addEventListener("close",()=>{
-      connect.onclick=null;
-      resolve(reviewToken.test(reviewAccess)?reviewAccess:"");
-    },{once:true});
-    popup.showModal();
   });
 }
 
-async function sendGrading(endpoint, access, a, answers, ink) {
+function reviewDevice() {
+  deviceKeys??=(async()=>{
+    const saved=await readReviewDevice();
+    if (saved) return saved;
+    const keys=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
+    return readReviewDevice(keys);
+  })().catch(()=>{
+    deviceKeys=undefined;
+    throw new Error("此浏览器暂时无法保存评阅设备。答卷已保留。");
+  });
+  return deviceKeys;
+}
+
+function base64Url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=+$/,"").replaceAll("+","-").replaceAll("/","_");
+}
+
+async function signedReviewRequest(operation, body="") {
+  const {publicKey,privateKey}=await reviewDevice();
+  const encoder=new TextEncoder();
+  const bytes=encoder.encode(body);
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
+    byte=>byte.toString(16).padStart(2,"0")).join("");
+  const timestamp=Date.now();
+  const message=encoder.encode(["xiang-review-v1",operation,timestamp,digest].join("|"));
+  const algorithm={name:"ECDSA",hash:"SHA-256"};
+  const [publicBytes,signature]=await Promise.all([
+    crypto.subtle.exportKey("raw",publicKey),crypto.subtle.sign(algorithm,privateKey,message),
+  ]);
+  return "Device "+[base64Url(publicBytes),timestamp,digest,base64Url(signature)].join(".");
+}
+
+function reviewEndpoint(endpoint, operation) {
+  const url=new URL(operation,endpoint);
+  url.search=endpoint.search;
+  return url;
+}
+
+function connectReviewDevice(endpoint) {
+  deviceConnection??=(async()=>{
+    const url=reviewEndpoint(endpoint,"connect");
+    for (let check=0;check<16;check++) {
+      const response=await fetch(url,{method:"POST",credentials:"omit",cache:"no-store",
+        headers:{Authorization:await signedReviewRequest("connect")},signal:AbortSignal.timeout(12000)});
+      const data=await response.json().catch(()=>({}));
+      if (response.ok && data.status==="approved") {
+        try { localStorage.setItem(reviewDeviceKey,"1"); } catch {}
+        return;
+      }
+      if (response.status!==202 || data.status!=="pending") {
+        throw new Error("暂时连不上评阅服务，答卷已保留。");
+      }
+      if (check<15) await new Promise(resolve=>setTimeout(resolve,5000));
+    }
+    throw new Error("设备正在等后台确认。答卷已保留，确认后可重新发起评分。");
+  })().finally(()=>{deviceConnection=undefined;});
+  return deviceConnection;
+}
+
+async function sendGrading(endpoint, a, answers, ink) {
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),145000);
   try {
+    const body=JSON.stringify({paperId:a.paper.id,version:a.paper.gradeVersion ?? a.paper.version,answers,ink});
+    const operation=endpoint.pathname.split("/").at(-1);
+    const authorization=await signedReviewRequest(operation,body);
     const response=await fetch(endpoint,{method:"POST",credentials:"omit",cache:"no-store",signal:controller.signal,
-      headers:{"Content-Type":"application/json",Authorization:"Bearer "+access},
-      body:JSON.stringify({paperId:a.paper.id,version:a.paper.gradeVersion ?? a.paper.version,answers,ink})});
+      headers:{"Content-Type":"application/json",Authorization:authorization},body});
     const result=await response.json().catch(()=>({}));
     if (response.ok) return result;
     if (result.error==="grading_quota_exhausted") {
       throw new Error("英伟达评阅额度暂不可用，答卷已保存，可稍后重试。");
     }
     if (response.status===401 && result.error==="access_required") {
-      if (reviewAccess===access) {
-        reviewAccess="";
-        try { localStorage.removeItem(reviewAccessKey); } catch {}
-      }
-      throw new Error("本设备的评阅连接已失效。请用个人评阅地址重新连接。");
+      try { localStorage.removeItem(reviewDeviceKey); } catch {}
+      throw new Error("本设备需要重新确认，请重新发起评分。答卷已保留。");
     }
     if (response.status===504) throw new Error("本次评阅等待超时。答卷已保存，可重试。");
     throw new Error(response.status===429?"评阅请求较多，请稍后重试。":
       result.error==="recognition_failed"?"答卷文字暂未识别，可稍后重试。答卷图片已保存。":"评阅服务暂不可用，稍后可重试。");
   } finally {clearTimeout(timeout);}
-}
-
-function recognitionEndpoint(endpoint) {
-  const url=new URL("./recognize",endpoint);
-  url.search=endpoint.search;
-  return url;
 }
 
 async function readInk(a,id) {
@@ -971,10 +994,10 @@ async function previewInk(a,button) {
   const version=a.inkEdits?.[id];
   button.disabled=true;
   try {
-    const access=await requestReviewAccess();
-    if (!access) return;
     const endpoint=await endpointConfig();
-    const data=await sendGrading(recognitionEndpoint(endpoint),access,a,{},{[id]:await readInk(a,id)});
+    flash("正在连接评阅设备…");
+    await connectReviewDevice(endpoint);
+    const data=await sendGrading(reviewEndpoint(endpoint,"recognize"),a,{},{[id]:await readInk(a,id)});
     if (currentAttempt()?.id!==a.id || a.submittedAt!==null) return;
     if (version!==a.inkEdits?.[id]) return flash("笔迹已改动，请重新识别。");
     const value=data.transcriptions?.[id];
@@ -997,22 +1020,18 @@ async function offerGrade(a, manual=false) {
     save();
     return;
   }
-  const access=await (manual?requestReviewAccess():Promise.resolve(reviewAccess));
-  if (!reviewToken.test(access)) {
-    if (!manual) {
-      a.error="本设备尚未连接个人评阅。原答卷已保存。";
-      save();
-      if(route().screen==="result" && route().id===a.id) render();
-    }
-    return;
-  }
-  if (runningGrades.has(a.id) || a.grade || !findAttempt(a.id)) return;
+  if (!manual && !localStorage.getItem(reviewDeviceKey)) return;
+  if (!findAttempt(a.id)) return;
   tried.add(a.id);
   const refresh=()=>{if(route().screen==="result" && route().id===a.id) render();};
   const phase=label=>{runningGrades.set(a.id,label);refresh();};
   phase("正在准备答卷…");
   try {
     const endpoint=await endpointConfig();
+    if (!localStorage.getItem(reviewDeviceKey)) {
+      phase("正在等待设备确认…");
+      await connectReviewDevice(endpoint);
+    }
     const bank=await getPack(a.paper);
     const scanIds=essayImages(a).filter(id=>!(a.textOverrides?.[id]&&a.answers[id]?.trim()));
     const transcriptions={};
@@ -1026,7 +1045,7 @@ async function offerGrade(a, manual=false) {
     if (toRecognize.length) {
       const ink=Object.fromEntries(await Promise.all(toRecognize.map(async id=>[id,await readInk(a,id)])));
       phase("正在识别手写答案…");
-      const scanned=await sendGrading(recognitionEndpoint(endpoint),access,a,{},ink);
+      const scanned=await sendGrading(reviewEndpoint(endpoint,"recognize"),a,{},ink);
       for (const id of toRecognize) {
         const value=scanned.transcriptions?.[id];
         if (typeof value!=="string" || !value.trim() || value.length>5000) {
@@ -1038,7 +1057,7 @@ async function offerGrade(a, manual=false) {
       save();
     }
     phase("正在评分…");
-    const data=await sendGrading(endpoint,access,a,{...a.answers,...transcriptions});
+    const data=await sendGrading(endpoint,a,{...a.answers,...transcriptions});
     const grade=normalizeGrade(data,bank.essay.tasks);
     grade.transcriptions=transcriptions;
     a.grade=grade;
@@ -1436,14 +1455,13 @@ app.addEventListener("change",async event=>{
   }
 });
 document.querySelector(".skip-link").addEventListener("click",event=>{event.preventDefault();app.focus();});
-window.addEventListener("hashchange",()=>{handleReviewAddress();render(true);});
+window.addEventListener("hashchange",()=>render(true));
 window.addEventListener("online",()=>{
   tried.clear();
   attempts.forEach(a=>offerGrade(a));
   updateCatalog().then(refreshCatalogView);
 });
 window.addEventListener("storage",event=>{
-  if (event.key===reviewAccessKey) reviewAccess=read(reviewAccessKey,"");
   if (event.key===privateCatalogKey) { mergeCatalog(); if (route().screen==="hall") render(); }
   if ([usageKey,deletedUsageKey].includes(event.key)&&["hall","history"].includes(route().screen)) render();
   if (event.key===selectedPapersKey) {
@@ -1476,7 +1494,8 @@ async function initReviewWorker() {
 }
 
 async function init() {
-  const openingReview=handleReviewAddress();
+  try { localStorage.removeItem("xiang-exam-review-access-v1"); } catch {}
+  if (location.hash.startsWith("#review=")) history.replaceState(history.state,"","#history");
   const address=new URL(location.href);
   if (address.searchParams.has("refresh")) {
     address.searchParams.delete("refresh");
@@ -1491,7 +1510,7 @@ async function init() {
   await expiredAttempts();
   await render();
   if (!refreshNow) updateCatalog().then(refreshCatalogView);
-  if (!openingReview) attempts.forEach(a=>offerGrade(a));
+  attempts.forEach(a=>offerGrade(a));
   setInterval(()=>{timer();expiredAttempts();},1000);
 }
 init();
