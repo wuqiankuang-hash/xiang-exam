@@ -22,7 +22,7 @@ const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 54;
+const appVersion = 55;
 const packs = new Map();
 const examLayouts = new WeakMap();
 const runningGrades = new Map();
@@ -319,9 +319,14 @@ function hall() {
   return '<h1 class="visually-hidden">试卷大厅</h1><p class="paper-count">共 '+catalog.length+' 套 · 已打印 '+catalog.filter(p=>p.printed).length+' 套</p><div class="paper-list">'+rows+'</div>';
 }
 
+function printedPdfPath(id) {
+  const revision=window.XiangPrintedPages?.[id]?.revision;
+  return "./printed/"+id.slice(-2)+(revision?"-r"+revision:"")+".pdf";
+}
+
 function printedPdf(p) {
   if (!p.printed || !/^printed-\d{2}$/.test(p.id)) return "";
-  return '<a class="button secondary" data-print href="./printed/'+p.id.slice(-2)+'.pdf" download="'+html(numberedTitle(p))+'-试卷与解析.pdf">试卷与解析 PDF</a>';
+  return '<a class="button secondary" data-print href="'+printedPdfPath(p.id)+'" download="'+html(numberedTitle(p))+'-试卷与解析.pdf">试卷与解析 PDF</a>';
 }
 
 const restartButton = id => '<button class="button secondary" data-restart="'+html(id)+'">重新开始</button>';
@@ -519,7 +524,7 @@ function printedObjectiveSheet(a,printed,position) {
   }
   const page=review?printed.analysisStart+position-1:position;
   const marks=review?(printed.marks[page]??[]):[];
-  return '<figure class="paper-sheet printed-pdf" data-pdf-url="./printed/'+a.paper.id.slice(-2)+'.pdf" data-pdf-page="'+page+'">'+
+  return '<figure class="paper-sheet printed-pdf" data-pdf-url="'+printedPdfPath(a.paper.id)+'" data-pdf-page="'+page+'">'+
     '<div class="printed-page"><canvas hidden role="img" aria-label="行测'+(review?"解析":"试卷")+'第 '+position+' 页"></canvas>'+
     '<div class="printed-highlights" aria-hidden="true">'+marks.map(([style,x,y,w,h])=>
       '<i class="highlight-'+style+'" style="left:'+x/100+'%;top:'+y/100+'%;width:'+w/100+'%;height:'+h/100+'%"></i>').join("")+
@@ -807,7 +812,7 @@ async function deletePaperRecords(id, section) {
   }
   localStorage.setItem(attemptsKey,JSON.stringify(remaining));
   attempts=remaining;
-  if (release) go("hall");
+  if (release&&section) go("hall");
   else await render(true);
 }
 
@@ -1395,7 +1400,7 @@ document.addEventListener("click",async event=>{
       await getPack(paper,true,Boolean(download));
       if (download) {
         const print=paper.numberedPrint??paper.print;
-        if (paper.printed) await pdfBlob("./printed/"+paper.id.slice(-2)+".pdf",true);
+        if (paper.printed) await pdfBlob(printedPdfPath(paper.id),true);
         if (print) await Promise.all(Object.values(print).map(path=>pdfBlob(path,true)));
         flash("整套试卷已下载。");
         return;

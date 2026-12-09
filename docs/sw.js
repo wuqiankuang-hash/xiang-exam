@@ -1,10 +1,10 @@
-const CACHE = "xiang-exam-shell-v54";
+const CACHE = "xiang-exam-shell-v55";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;
 const SHELL = [
-  ENTRY, "./forecast-2027.html", "./forecast-2027.csv", "./styles.css?v=54", "./scan.css", "./core.js?v=54", "./pen.js", "./scan.js", "./photos.js", "./paper.js?v=54", "./app.js?v=54", "./manifest.webmanifest",
-  "./printed-pages.js?v=54", "./interviews.js?v=54", "./printed-reader.mjs?v=54",
+  ENTRY, "./forecast-2027.html", "./forecast-2027.csv", "./styles.css?v=54", "./scan.css", "./core.js?v=54", "./pen.js", "./scan.js", "./photos.js", "./paper.js?v=54", "./app.js?v=55", "./manifest.webmanifest",
+  "./printed-pages.js?v=55", "./interviews.js?v=54", "./printed-reader.mjs?v=54",
   "./vendor/pdfjs-6.5.438/pdf.min.mjs", "./vendor/pdfjs-6.5.438/pdf.worker.min.mjs",
   "./icon-180.png", "./icon-192.png", "./icon-512.png"
 ];
@@ -26,7 +26,7 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
   const url = new URL(request.url);
   const path = url.pathname;
-  if (((path.startsWith(SCOPE_PATH+"papers/") && /\.(exam|solutions)\.pdf$/.test(path)) || (path.startsWith(SCOPE_PATH+"printed/") && /\/\d{2}\.pdf$/.test(path))) && !request.headers.has("Range")) {
+  if (((path.startsWith(SCOPE_PATH+"papers/") && /\.(exam|solutions)\.pdf$/.test(path)) || (path.startsWith(SCOPE_PATH+"printed/") && /\/\d{2}(?:-r\d+)?\.pdf$/.test(path))) && !request.headers.has("Range")) {
     event.respondWith(caches.open("xiang-exam-print-v1").then(async cache=>(await cache.match(request))||fetch(request)));
     return;
   }
