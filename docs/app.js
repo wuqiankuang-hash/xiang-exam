@@ -22,12 +22,12 @@ const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 58;
+const appVersion = 59;
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
 const runningGrades = new Map();
-const interviewRequests = new Set();
+const interviewRequests = new Map();
 const interviewErrors = new Map();
 const tried = new Set();
 const activeRequests = new Map();
@@ -103,10 +103,11 @@ async function applySyncedRecord(name,value,expected) {
   if (!idValid(id)||extra.length||(group!=="scan"&&task!==undefined)) throw new Error("data");
   const taking=currentAttempt()?.submittedAt===null&&currentAttempt()?.id===id;
   if (["attempts","scan"].includes(group)&&(taking||runningGrades.has(id)||scoreEntry?.attempt?.id===id)) return false;
-  if (group==="interview"&&(interviewRequests.has(id)||route().screen==="interview"&&route().id===id)) return false;
+  if (group==="interview"&&interviewIsEditing(id)) return false;
   if (group==="scan") {
     if (!/^\d{1,2}$/.test(task)||value!==null&&(!Array.isArray(value)||value.length>8||
         !value.every(photo=>typeof photo==="string"&&photo.length<=175000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo)))) throw new Error("data");
+    if (id.startsWith(interviewPrefix)&&interviewIsEditing(id.slice(interviewPrefix.length))) return false;
     return window.XiangInk.writePhotos(id+"/"+task,value??[],expected??[]);
   }
   if (!Object.hasOwn(syncGroups,group)) throw new Error("data");
@@ -431,30 +432,41 @@ function historyFiles(paper) {
 
 const hasInterview=paper=>!!(window.XiangInterviews?.[paper.id]?.length||paper.interviewCount);
 const interviewRecord=id=>read(interviewKey,{})[id]??{answers:{}};
+const interviewPrefix="interview-";
+const interviewDraft=id=>interviewPrefix+id;
+const activeInterview=id=>route().screen==="interview"&&route().id===id;
+const interviewIsEditing=id=>interviewRequests.has(id)||activeInterview(id);
+const interviewHasWork=record=>Object.values(record.answers).some(text=>text.trim())||
+  Object.values(record.photoDrafts||{}).some(Boolean);
 
 function interviewView(paper,questions) {
   const id=paper.id;
   const graded=questions.every(question=>Number.isFinite(question.points));
   const {answers,grade}=interviewRecord(id);
-  const waiting=interviewRequests.has(id);
-  const status=interviewErrors.get(id)??(waiting?"正在评分…":grade?"面试 AI 估分 "+score(grade.score)+" / 100 分":"");
+  const phase=interviewRequests.get(id);
+  const status=phase??interviewErrors.get(id)??(grade?"面试 AI 估分 "+score(grade.score)+" / 100 分":"");
   return link("← 考试记录","history","","text-link")+heading("面试",numberedTitle(paper))+
     '<article class="paper-sheet readable-sheet interview-book" aria-label="面试题本">'+
-    (graded?'<p>先口头作答，再输入或粘贴作答文字。</p>':'')+
+    (graded?'<p>纸笔作答后按题扫描。可以先识别、校对，也可以交卷时自动识别并评分。</p>':'')+
     questions.map(q=>{
       const item=grade?.items?.find(row=>row.id===q.id);
-      return '<section class="essay-question"><h3>面试第 '+q.id+' 题'+(graded?' <small>'+q.points+' 分</small>':'')+
+      return '<section class="essay-question" data-interview-question="'+q.id+'"><h3>面试第 '+q.id+' 题'+(graded?' <small>'+q.points+' 分</small>':'')+
         '</h3><p class="stem">'+lines(q.prompt)+'</p>'+window.XiangPaper.sourceLine(q)+
-        (graded?'<label class="editor-label" for="interview-'+q.id+'">作答文字</label><textarea id="interview-'+
-          q.id+'" data-interview-answer="'+q.id+'" maxlength="5000" '+(waiting?'disabled':'')+'>'+html(answers[q.id]||"")+'</textarea>':'')+
+        (graded?'<section class="photo-answer" data-interview-photo="'+q.id+'"><h3>纸质答卷扫描</h3></section>'+
+          '<details class="reference"'+(answers[q.id]?' open':'')+'><summary>识别与校对</summary>'+
+          '<div class="import-line"><button type="button" class="button secondary" data-interview-recognize="'+q.id+'" '+(phase?'disabled':'')+'>识别本题作答</button>'+
+          '<span data-interview-ocr-status role="status"></span></div>'+
+          '<label class="editor-label" for="interview-'+q.id+'">校对文字</label><textarea id="interview-'+
+          q.id+'" data-interview-answer="'+q.id+'" maxlength="5000" '+(phase?'disabled':'')+'>'+html(answers[q.id]||"")+'</textarea>'+
+          '<p class="tiny muted">评分采用校对后的文字。修改扫描页后，本题会重新识别。</p></details>':'')+
         (item?'<section class="analysis"><h4>本题 '+score(item.score)+' / '+item.max+' 分</h4>'+
           '<h4>逐项得分依据与不足</h4>'+item.criteria.map(c=>'<p><strong>'+html(c.label)+' · '+score(c.score)+' / '+c.max+
             '</strong><br>'+lines(c.reason)+'</p>').join("")+'<h4>修改建议</h4><p>'+lines(item.feedback)+'</p></section>':'')+
         '<details class="reference"><summary>参考解析</summary><p>'+lines(q.analysis)+'</p>'+
         '<h4>作答提示</h4><p>'+lines(q.tips)+'</p></details></section>';
     }).join("")+(graded?'<div class="interview-submit"><p id="interview-status" role="status">'+html(status)+
-      '</p><button class="button primary" data-interview-grade="'+html(id)+'" '+(waiting?'disabled':'')+'>'+
-      (waiting?'评阅中…':grade?'重新评分':'提交面试评分')+'</button></div>':'')+'</article>';
+      '</p><button class="button primary" data-interview-grade="'+html(id)+'" '+(phase?'disabled':'')+'>'+
+      (phase?'处理中…':grade?'重新评分':'提交面试评分')+'</button></div>':'')+'</article>';
 }
 
 function saveInterview(id, record) {
@@ -464,28 +476,124 @@ function saveInterview(id, record) {
   recordSync?.schedule();
 }
 
-async function gradeInterview(id) {
-  if (interviewRequests.has(id)) return;
+function updateInterviewAfterEdit(id) {
+  interviewErrors.delete(id);
+  if (!activeInterview(id)) return;
+  app.querySelector("#interview-status").textContent="";
+  app.querySelectorAll(".interview-book .analysis").forEach(item=>item.remove());
+  app.querySelector("[data-interview-grade]").textContent="提交面试评分";
+}
+
+function mountInterviewScans(id) {
+  const record=interviewRecord(id);
+  for (const photos of app.querySelectorAll("[data-interview-photo]")) {
+    const number=photos.dataset.interviewPhoto;
+    window.XiangPhotos.mount(photos,{
+      key:interviewDraft(id)+"/"+number,
+      readOnly:interviewRequests.has(id),canWrite:()=>activeInterview(id)&&!interviewRequests.has(id),
+      limit:5,hasPhotos:record.photoDrafts?.[number],notice:flash,
+      saved:hasPhotos=>{
+        const current=interviewRecord(id);
+        const answers={...current.answers};
+        delete answers[number];
+        const photoDrafts={...current.photoDrafts};
+        if (hasPhotos) photoDrafts[number]=true; else delete photoDrafts[number];
+        saveInterview(id,{answers,photoDrafts});
+        if (activeInterview(id)) {
+          const editor=app.querySelector('[data-interview-answer="'+number+'"]');
+          if (editor) editor.value="";
+        }
+        updateInterviewAfterEdit(id);
+      }
+    });
+  }
+}
+
+async function reviewInterview(id,onlyQuestion) {
+  if (interviewRequests.has(id)||dialog.open) return;
   const questions=window.XiangInterviews?.[id];
   if (!questions?.length) return;
-  const record=interviewRecord(id);
-  if (!questions.some(q=>record.answers[q.id]?.trim())) return flash("请输入至少一题的作答文字。");
-  const active=()=>route().screen==="interview"&&route().id===id;
-  interviewRequests.add(id);
+  const draft=interviewDraft(id);
+  if (window.XiangPhotos.whenReady(draft)) return flash("正在保存答卷扫描件，请稍候。");
+  let record=interviewRecord(id);
+  const onlyScan=onlyQuestion!==undefined;
+  if (onlyScan?!record.photoDrafts?.[onlyQuestion]:!interviewHasWork(record)) {
+    return flash(onlyScan?"请先添加本题的答卷扫描件。":"请至少扫描一题答卷或填写作答文字。");
+  }
+  const title=onlyScan?"识别本题作答":"面试 AI 评分";
+  const detail=onlyScan?"将本题扫描件发送给英伟达识别。识别结果可在本题校对。":
+    "将未识别的手写扫描件发送给英伟达识别，再根据作答文字评分并给出修改建议。";
+  if (!await confirm(title,detail,onlyScan?"开始识别":"同意并评分")) return;
+  if (!activeInterview(id)||interviewRequests.has(id)) return;
+  if (window.XiangPhotos.whenReady(draft)) return flash("正在保存答卷扫描件，请稍候。");
+  record=interviewRecord(id);
+  const unchanged=()=>JSON.stringify(interviewRecord(id))===JSON.stringify(record);
+  const attempt={paper:{id:draft,version:"1.0.0"}};
+  const phase=label=>{
+    interviewRequests.set(id,label);
+    const status=activeInterview(id)&&app.querySelector("#interview-status");
+    if (status) status.textContent=label;
+    if (onlyScan&&activeInterview(id)) {
+      const question=app.querySelector('[data-interview-question="'+onlyQuestion+'"]');
+      if (question) {
+        question.querySelector("details").open=true;
+        question.querySelector("[data-interview-ocr-status]").textContent=label;
+      }
+    }
+  };
+  phase("正在准备答卷…");
   interviewErrors.delete(id);
   try {
-    if (!await confirm("面试 AI 评分","将作答文字发送给英伟达评分并生成修改建议。","同意并评分")) return;
-    if (active()) await render();
+    await render();
+    phase("正在准备答卷…");
     const endpoint=await endpointConfig();
-    if (!localStorage.getItem(reviewDeviceKey)) await connectReviewDevice(endpoint);
-    const data=await sendGrading(reviewEndpoint(endpoint,"grade"),{paper:{id:"interview-"+id,version:"1.0.0"}},record.answers,{});
-    if (JSON.stringify(interviewRecord(id).answers)===JSON.stringify(record.answers)) {
-      saveInterview(id,{...record,grade:normalizeGrade(data,questions)});
+    if (!localStorage.getItem(reviewDeviceKey)) {
+      phase("正在等待设备确认…");
+      await connectReviewDevice(endpoint);
     }
-  } catch(error) { interviewErrors.set(id,error.message); }
+    const scanIds=onlyScan?[onlyQuestion]:questions.map(q=>q.id)
+      .filter(number=>record.photoDrafts?.[number]&&!record.answers[number]?.trim());
+    if (scanIds.length) {
+      const ink={};
+      for (const number of scanIds) {
+        const pages=await window.XiangInk.readPhotos(draft+"/"+number);
+        if (!pages.length) throw new Error("未读到答卷扫描件，请确认本题照片已保存或同步完成。");
+        ink[number]=pages;
+      }
+      phase("正在识别手写答案…");
+      const {transcriptions}=await sendGrading(reviewEndpoint(endpoint,"recognize"),attempt,{},ink);
+      const answers={...record.answers};
+      for (const number of scanIds) {
+        const text=transcriptions?.[number];
+        if (typeof text!=="string"||!text.trim()||text.length>5000) {
+          throw new Error("第 "+number+" 题未识别出文字，答卷扫描件已保存。");
+        }
+        answers[number]=text;
+      }
+      if (!unchanged()) throw new Error("作答记录已更新，请重新发起评阅。");
+      record={answers,photoDrafts:record.photoDrafts};
+      saveInterview(id,record);
+    }
+    if (onlyScan) {
+      if (activeInterview(id)) flash("识别完成，可校对本题作答文字。");
+      return;
+    }
+    if (!Object.values(record.answers).some(text=>text.trim())) {
+      throw new Error("请至少扫描一题答卷或填写作答文字。");
+    }
+    phase("正在评分…");
+    const data=await sendGrading(endpoint,attempt,record.answers);
+    if (!unchanged()) throw new Error("作答记录已更新，请重新发起评阅。");
+    saveInterview(id,{...record,grade:normalizeGrade(data,questions)});
+  } catch(error) {
+    const message=error instanceof TypeError||["AbortError","TimeoutError"].includes(error.name)?
+      "暂时连不上评阅服务，答卷已保留。":error.message;
+    interviewErrors.set(id,message);
+    if (activeInterview(id)) flash(message);
+  }
   finally {
     interviewRequests.delete(id);
-    if (active()) render();
+    if (activeInterview(id)) await render();
   }
 }
 
@@ -782,6 +890,7 @@ async function render(focus=false) {
     if (questionReview.isConnected) for (const status of questionReview.querySelectorAll("[role=status]")) status.textContent="阅读器暂未加载，请重新打开本页。";
   });
   const target=currentAttempt();
+  if (screen==="interview") mountInterviewScans(id);
   for (const photos of app.querySelectorAll("[data-photo-task]")) {
     const number=Number(photos.dataset.photoTask);
     const task=presentedBank.essay.tasks[number-1];
@@ -902,8 +1011,13 @@ async function deletePaperRecords(id, section) {
   await clearAttemptMedia(records);
   const removedIds=new Set(records.map(a=>a.id));
   const remaining=attempts.filter(a=>!removedIds.has(a.id));
-  if (!section) saveInterview(id,null);
-  const release=!remaining.some(a=>a.paper.id===id)&&!Object.keys(interviewRecord(id).answers).length;
+  if (!section) {
+    const draft=interviewDraft(id);
+    await window.XiangPhotos.whenReady(draft);
+    await window.XiangInk.deleteAttempts([draft]);
+    saveInterview(id,null);
+  }
+  const release=!remaining.some(a=>a.paper.id===id)&&!interviewHasWork(interviewRecord(id));
   if (release) {
     const selected=readSelectedPapers().filter(p=>p.id!==id);
     localStorage.setItem(selectedPapersKey,JSON.stringify(selected));
@@ -926,7 +1040,8 @@ async function deletePaperRecords(id, section) {
 async function removePaperHistory(id) {
   const paper=findPaper(id);
   if (!paper || busy || dialog.open) return;
-  const hasAnswers=attempts.some(a=>a.paper.id===id)||Object.keys(interviewRecord(id).answers).length;
+  if (interviewRequests.has(id)) return flash("请等面试评阅完成后再删除。");
+  const hasAnswers=attempts.some(a=>a.paper.id===id)||interviewHasWork(interviewRecord(id));
   const description=hasAnswers?"将删除本卷的作答、照片及成绩。":"将从考试记录移除这套试卷。";
   const synced=recordSync?.linked?"删除会同步到已配对的浏览器。":"";
   busy=true;
@@ -1447,7 +1562,8 @@ document.addEventListener("click",async event=>{
   if (button.hasAttribute("data-update") && updateReady) {
     button.disabled=true;
     try {
-      await window.XiangPhotos.whenReady(currentAttempt()?.id);
+      const {screen,id:recordId}=route();
+      await window.XiangPhotos.whenReady(screen==="interview"?interviewDraft(recordId):currentAttempt()?.id);
       await window.XiangInk.flushWrites();
       location.replace(new URL("./?refresh="+Date.now()+location.hash,location.href));
     } catch {
@@ -1476,7 +1592,8 @@ document.addEventListener("click",async event=>{
     return selectPaper(selection);
   }
   if (button.dataset.deletePaperHistory) return removePaperHistory(button.dataset.deletePaperHistory);
-  if (button.dataset.interviewGrade) return gradeInterview(button.dataset.interviewGrade);
+  if (button.dataset.interviewGrade) return reviewInterview(button.dataset.interviewGrade);
+  if (button.dataset.interviewRecognize) return reviewInterview(route().id,Number(button.dataset.interviewRecognize));
   if (button.dataset.deleteAttempt) return removeAttempt(button.dataset.deleteAttempt);
   if (button.dataset.manualPaper) return openScoreEntry(findPaper(button.dataset.manualPaper),button.dataset.manualSection);
   if (button.dataset.manualResult) {
@@ -1595,14 +1712,12 @@ app.addEventListener("input",event=>{
   const editor=event.target;
   if (editor.hasAttribute("data-interview-answer")) {
     const {id}=route();
+    if (!activeInterview(id)||interviewRequests.has(id)) return;
     const record=interviewRecord(id);
     const answers={...record.answers,[editor.dataset.interviewAnswer]:editor.value};
     try {
-      saveInterview(id,{answers});
-      interviewErrors.delete(id);
-      app.querySelector("#interview-status").textContent="";
-      app.querySelectorAll(".interview-book .analysis").forEach(item=>item.remove());
-      app.querySelector("[data-interview-grade]").textContent="提交面试评分";
+      saveInterview(id,{answers,photoDrafts:record.photoDrafts});
+      updateInterviewAfterEdit(id);
     } catch { flash("面试作答暂未保存，请检查本机存储。"); }
     return;
   }
