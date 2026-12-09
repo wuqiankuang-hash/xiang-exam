@@ -1,9 +1,9 @@
-const CACHE = "xiang-exam-shell-v50";
+const CACHE = "xiang-exam-shell-v51";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;
 const SHELL = [
-  ENTRY, "./forecast-2027.html", "./forecast-2027.csv", "./styles.css?v=50", "./scan.css", "./core.js", "./pen.js", "./scan.js", "./photos.js", "./paper.js", "./app.js?v=50", "./manifest.webmanifest",
+  ENTRY, "./forecast-2027.html", "./forecast-2027.csv", "./styles.css?v=50", "./scan.css", "./core.js", "./pen.js", "./scan.js", "./photos.js", "./paper.js", "./app.js?v=51", "./manifest.webmanifest",
   "./icon-180.png", "./icon-192.png", "./icon-512.png"
 ];
 

@@ -20,9 +20,10 @@ const privateCatalogKey = "xiang-exam-private-catalog-v1";
 const selectedPapersKey = "xiang-exam-selected-papers-v1";
 const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
+const reviewAccessKey = "xiang-exam-review-access-v1";
 const packs = new Map();
 const examLayouts = new WeakMap();
-const runningGrades = new Set();
+const runningGrades = new Map();
 const tried = new Set();
 const activeRequests = new Map();
 const openingPapers = new Map();
@@ -34,6 +35,7 @@ let busy = false;
 let updateReady = false;
 let noticeTimer;
 let scoreEntry;
+let reviewAccess = read(reviewAccessKey, "");
 
 function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -490,8 +492,9 @@ function results(a, bank) {
   if (a.manualOnly) {
     detail="";
   } else if (!a.grade) {
-    detail='<section class="panel pending"><h2>'+(runningGrades.has(a.id)?"正在评分…":"待评分")+'</h2><p>'+
-      html(a.error || "申论作答已保存在本机，联网后可评分。")+'</p>'+
+    const phase=runningGrades.get(a.id);
+    detail='<section class="panel pending" aria-live="polite"><h2>'+html(phase||"待评分")+'</h2><p>'+
+      html((!phase&&a.error) || "申论作答已保存在本机，联网后可评分。")+'</p>'+
       (runningGrades.has(a.id)?"":'<button class="button primary" data-grade="'+a.id+'">'+
       (a.consent?"重新发起评分":"同意发送作答并评分")+'</button>')+'</section>';
   } else {
@@ -864,25 +867,61 @@ async function endpointConfig() {
   const config=response.ok?await response.json():{};
   if (!config.endpoint) throw new Error("申论评阅服务尚未接通。答卷已保存在本机。");
   const endpoint=new URL(config.endpoint,location.href);
-  if (endpoint.protocol!=="https:" && !["127.0.0.1","localhost"].includes(endpoint.hostname)) throw new Error("评阅服务地址无效。");
+  if (endpoint.href!=="https://qrgcuakftlmzmxpqtfpq.supabase.co/functions/v1/essay-review/grade?forceFunctionRegion=us-west-2") {
+    throw new Error("评阅服务配置正在更新。请更新应用后重试。");
+  }
   return endpoint;
 }
 
-async function sendGrading(endpoint, a, ink) {
+function requestReviewAccess() {
+  if (/^[a-f0-9]{64}$/.test(reviewAccess)) return Promise.resolve(reviewAccess);
+  const popup=document.querySelector("#review-access");
+  const input=document.querySelector("#review-access-code");
+  if (popup.open) return Promise.resolve("");
+  return new Promise(resolve=>{
+    input.value="";
+    popup.returnValue="cancel";
+    popup.addEventListener("close",()=>{
+      const value=input.value.trim();
+      input.value="";
+      if (popup.returnValue!=="proceed" || !/^[a-f0-9]{64}$/.test(value)) return resolve("");
+      reviewAccess=value;
+      try { localStorage.setItem(reviewAccessKey,JSON.stringify(value)); } catch {}
+      resolve(value);
+    },{once:true});
+    popup.showModal();
+  });
+}
+
+async function sendGrading(endpoint, access, a, answers, ink) {
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),130000);
+  const timeout=setTimeout(()=>controller.abort(),145000);
   try {
     const response=await fetch(endpoint,{method:"POST",credentials:"omit",cache:"no-store",signal:controller.signal,
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({paperId:a.paper.id,version:a.paper.gradeVersion ?? a.paper.version,answers:a.answers,ink})});
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+access},
+      body:JSON.stringify({paperId:a.paper.id,version:a.paper.gradeVersion ?? a.paper.version,answers,ink})});
     const result=await response.json().catch(()=>({}));
     if (response.ok) return result;
     if (result.error==="grading_quota_exhausted") {
-      throw new Error("今日 AI 评阅额度已用完，答卷已保存，可稍后重试。");
+      throw new Error("英伟达评阅额度暂不可用，答卷已保存，可稍后重试。");
     }
+    if (response.status===401 && result.error==="access_required") {
+      if (reviewAccess===access) {
+        reviewAccess="";
+        try { localStorage.removeItem(reviewAccessKey); } catch {}
+      }
+      throw new Error("评阅连接码无效，请重新发起评分并输入连接码。");
+    }
+    if (response.status===504) throw new Error("本次评阅等待超时。答卷已保存，可重试。");
     throw new Error(response.status===429?"评阅请求较多，请稍后重试。":
       result.error==="recognition_failed"?"答卷文字暂未识别，可稍后重试。答卷图片已保存。":"评阅服务暂不可用，稍后可重试。");
   } finally {clearTimeout(timeout);}
+}
+
+function recognitionEndpoint(endpoint) {
+  const url=new URL("./recognize",endpoint);
+  url.search=endpoint.search;
+  return url;
 }
 
 async function readInk(a,id) {
@@ -894,14 +933,14 @@ async function readInk(a,id) {
 async function previewInk(a,button) {
   const id=Number(button.dataset.recognize);
   if (!a.inkDrafts?.[id]&&!a.photoDrafts?.[id]) return flash("请先添加本题的答卷扫描件。");
-  if (!await confirm("识别本题作答","将本题答卷图片发给 Cloudflare 识别成文字，你可以校对结果。","开始识别")) return;
+  if (!await confirm("识别本题作答","将本题答卷图片发给英伟达识别成文字，你可以校对结果。","开始识别")) return;
   const version=a.inkEdits?.[id];
   button.disabled=true;
   try {
+    const access=await requestReviewAccess();
+    if (!access) return;
     const endpoint=await endpointConfig();
-    if (!endpoint.pathname.endsWith("/grade")) throw new Error("识别服务地址无效。");
-    endpoint.pathname=endpoint.pathname.slice(0,-6)+"/recognize";
-    const data=await sendGrading(endpoint,a,{[id]:await readInk(a,id)});
+    const data=await sendGrading(recognitionEndpoint(endpoint),access,a,{},{[id]:await readInk(a,id)});
     if (currentAttempt()?.id!==a.id || a.submittedAt!==null) return;
     if (version!==a.inkEdits?.[id]) return flash("笔迹已改动，请重新识别。");
     const value=data.transcriptions?.[id];
@@ -924,20 +963,52 @@ async function offerGrade(a, manual=false) {
     save();
     return;
   }
+  const access=await (manual?requestReviewAccess():Promise.resolve(reviewAccess));
+  if (!/^[a-f0-9]{64}$/.test(access)) {
+    if (!manual) {
+      a.error="首次使用个人评阅，请点「重新发起评分」完成连接。原答卷已保存。";
+      save();
+      if(route().screen==="result" && route().id===a.id) render();
+    }
+    return;
+  }
+  if (runningGrades.has(a.id) || a.grade || !findAttempt(a.id)) return;
   tried.add(a.id);
-  runningGrades.add(a.id);
   const refresh=()=>{if(route().screen==="result" && route().id===a.id) render();};
-  refresh();
+  const phase=label=>{runningGrades.set(a.id,label);refresh();};
+  phase("正在准备答卷…");
   try {
     const endpoint=await endpointConfig();
     const bank=await getPack(a.paper);
-    const ink=Object.fromEntries(await Promise.all(essayImages(a)
-      .filter(id=>!(a.textOverrides?.[id]&&a.answers[id]?.trim()))
-      .map(async id=>[id,await readInk(a,id)])));
-    const data=await sendGrading(endpoint,a,ink);
-    a.grade=normalizeGrade(data,bank.essay.tasks);
-    a.grade.transcriptions=Object.fromEntries(Object.entries(data.transcriptions||{})
-      .filter(([id,value])=>bank.essay.tasks.some(task=>String(task.id)===id)&&typeof value==="string"&&value.length<=5000));
+    const scanIds=essayImages(a).filter(id=>!(a.textOverrides?.[id]&&a.answers[id]?.trim()));
+    const transcriptions={};
+    for (const id of scanIds) {
+      const saved=a.recognizedAnswers?.[id];
+      if (saved?.edit===(a.inkEdits?.[id]??0) && typeof saved.text==="string" && saved.text.trim() && saved.text.length<=5000) {
+        transcriptions[id]=saved.text;
+      }
+    }
+    const toRecognize=scanIds.filter(id=>!Object.hasOwn(transcriptions,id));
+    if (toRecognize.length) {
+      const ink=Object.fromEntries(await Promise.all(toRecognize.map(async id=>[id,await readInk(a,id)])));
+      phase("正在识别手写答案…");
+      const scanned=await sendGrading(recognitionEndpoint(endpoint),access,a,{},ink);
+      for (const id of toRecognize) {
+        const value=scanned.transcriptions?.[id];
+        if (typeof value!=="string" || !value.trim() || value.length>5000) {
+          throw new Error("有题目的手写文字未识别，答卷扫描件已保存。");
+        }
+        transcriptions[id]=value;
+        (a.recognizedAnswers??={})[id]={edit:a.inkEdits?.[id]??0,text:value};
+      }
+      save();
+    }
+    phase("正在评分…");
+    const data=await sendGrading(endpoint,access,a,{...a.answers,...transcriptions});
+    const grade=normalizeGrade(data,bank.essay.tasks);
+    grade.transcriptions=transcriptions;
+    a.grade=grade;
+    delete a.recognizedAnswers;
     delete a.error;
   } catch (error) {
     a.error=error instanceof TypeError || error.name==="AbortError"?"暂时连不上评阅服务，答卷已保留。":error.message;
@@ -1104,6 +1175,7 @@ async function restore(input) {
       a.consent=false;
       a.inkDrafts={};
       a.photoDrafts={};
+      delete a.recognizedAnswers;
       if (!hasManualScore(a)) delete a.manualScore;
       a.manualOnly=a.manualOnly===true&&a.submittedAt!==null&&hasManualScore(a);
       if (a.manualOnly) a.grade=null;
@@ -1196,7 +1268,7 @@ document.addEventListener("click",async event=>{
     const a=findAttempt(grade);
     if (!a) return;
     if (!a.consent) {
-      if (!await confirm("申论自动评分","将本卷申论作答发送给独立 AI 服务进行估分。","同意并评分")) return;
+      if (!await confirm("申论自动评分","将本卷申论作答发送给英伟达进行识别和估分。","同意并评分")) return;
       a.consent=true;
       save();
     }
@@ -1227,7 +1299,7 @@ document.addEventListener("click",async event=>{
       const message=(restart?"将新建一次考试。原记录仍可随备份导出。"+
         (paper.version!==original.paper.version?"新考试使用当前发布的 V"+paper.version+" 试卷。":""):"")+
         "时长 "+sections[section].minutes+" 分钟，切到后台也会继续计时。"+
-        (isEssay?" 请用纸笔作答并扫描答卷。开始计时即同意交卷后（含到时自动交卷）将答卷扫描件和校对文字发给 Cloudflare 识别和评分。":"");
+        (isEssay?" 请用纸笔作答并扫描答卷。开始计时即同意交卷后（含到时自动交卷）将答卷扫描件和校对文字发给英伟达识别和评分。":"");
       if (!await confirm((restart?"重新开始":"开始")+sections[section].short,message,"开始计时")) return;
       const a=makeAttempt(paper,section);
       a.consent=isEssay;
@@ -1284,7 +1356,7 @@ document.addEventListener("click",async event=>{
     const missing=itemList(bank,a.section).length-totalAnswered(a);
     const isEssay=a.section==="essay";
     const message=(missing?"还有 "+missing+" 题未作答。":"全部题目已作答。")+
-      (isEssay?" 联网后将答卷扫描件及校对文字发送给 Cloudflare 识别和评分。扫描件与成绩保存在本机。":" 交卷后立即判分。");
+      (isEssay?" 联网后将答卷扫描件及校对文字发送给英伟达识别和评分。扫描件与成绩保存在本机。":" 交卷后立即判分。");
     if (!await confirm("确认交卷",message,isEssay?"交卷并评分":"确认交卷")) return;
     a.consent=isEssay;
     await finish(a,bank);
