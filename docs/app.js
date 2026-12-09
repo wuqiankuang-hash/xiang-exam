@@ -22,7 +22,8 @@ const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 55;
+const appVersion = 56;
+const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
 const runningGrades = new Map();
@@ -46,7 +47,7 @@ function read(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 }
 function save() {
-  try { localStorage.setItem(attemptsKey,JSON.stringify(attempts)); return true; }
+  try { localStorage.setItem(attemptsKey,JSON.stringify(attempts)); recordSync?.schedule(); return true; }
   catch { flash("保存失败。请在考试记录导出答卷备份。"); return false; }
 }
 function flash(message) {
@@ -83,6 +84,75 @@ function readSelectedPapers() {
   return Array.isArray(stored)?stored.filter(validPaper):[];
 }
 let selectedPapers=readSelectedPapers();
+
+const syncGroups={attempts:attemptsKey,selected:selectedPapersKey,usage:usageKey,deleted:deletedUsageKey,interview:interviewKey};
+const syncArrays=new Set(["attempts","selected"]);
+
+async function syncSnapshot() {
+  const values=new Map();
+  for (const [group,key] of Object.entries(syncGroups)) {
+    const items=syncArrays.has(group)?read(key,[]).map(item=>[item.id,item]):Object.entries(read(key,{}));
+    for (const [id,value] of items) values.set(group+"/"+id,value);
+  }
+  for (const [key,photos] of await window.XiangInk.readAllPhotos()) values.set("scan/"+key,photos);
+  return values;
+}
+
+async function applySyncedRecord(name,value,expected) {
+  const [group,id,task,...extra]=name.split("/");
+  if (!idValid(id)||extra.length||(group!=="scan"&&task!==undefined)) throw new Error("data");
+  const taking=currentAttempt()?.submittedAt===null&&currentAttempt()?.id===id;
+  if (["attempts","scan"].includes(group)&&(taking||runningGrades.has(id)||scoreEntry?.attempt?.id===id)) return false;
+  if (group==="interview"&&(interviewRequests.has(id)||route().screen==="interview"&&route().id===id)) return false;
+  if (group==="scan") {
+    if (!/^\d{1,2}$/.test(task)||value!==null&&(!Array.isArray(value)||value.length>8||
+        !value.every(photo=>typeof photo==="string"&&photo.length<=175000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo)))) throw new Error("data");
+    return window.XiangInk.writePhotos(id+"/"+task,value??[],expected??[]);
+  }
+  if (!Object.hasOwn(syncGroups,group)) throw new Error("data");
+  if (value!==null && (
+      group==="attempts" && (value.id!==id||!validBackup(value)) ||
+      group==="selected" && (value.id!==id||!validPaper(value)) ||
+      ["usage","deleted"].includes(group) && !Number.isFinite(value) ||
+      group==="interview" && (!value.answers||typeof value.answers!=="object"))) throw new Error("data");
+  const array=syncArrays.has(group);
+  const key=syncGroups[group];
+  const records=read(key,array?[]:{});
+  const index=array?records.findIndex(entry=>entry.id===id):id;
+  if (JSON.stringify(records[index])!==JSON.stringify(expected)) return false;
+  if (array) {
+    if (index>=0) records.splice(index,1);
+    if (value!==null) records.push(value);
+  } else if (value===null) delete records[id];
+  else records[id]=value;
+  localStorage.setItem(key,JSON.stringify(records));
+  if (group==="attempts") {
+    const existing=attempts.findIndex(entry=>entry.id===id);
+    if (existing>=0) attempts.splice(existing,1);
+    if (value!==null) attempts.push(value);
+  }
+  if (group==="selected") selectedPapers=readSelectedPapers();
+  return true;
+}
+
+const syncMessages={off:"在原浏览器打开私有配对链接，即可启用自动同步。",working:"正在同步考试记录和扫描件…",
+  ready:"跨浏览器同步已完成",waiting:"有记录正在编辑，稍后自动同步。",offline:"同步暂时无法连接，联网后自动重试。",
+  access:"配对链接无效或已停用。",other:"此浏览器已通过另一条私有链接配对。",
+  capacity:"同步存储已满，新记录仍保存在这个浏览器。",data:"有同步数据无法读取，本机记录已保留。"};
+function showSyncStatus() {
+  const line=app.querySelector("[data-sync-status]");
+  if (!line) return;
+  const message=syncMessages[recordSync.status];
+  if (line.textContent!==message) line.textContent=message;
+  app.querySelector("[data-sync-copy]").hidden=!recordSync.linked;
+}
+
+function syncedRecordsChanged() {
+  const {screen,id}=route();
+  if (screen==="exam"&&id&&findAttempt(id)?.submittedAt===null) return;
+  if (scoreDialog.open||dialog.open||screen==="interview") return;
+  render();
+}
 const validImage = s => /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(s);
 const validInterview = questions => questions===undefined || Array.isArray(questions) &&
   questions.every((q,i)=>q?.id===i+1 && [q.type,q.prompt,q.analysis,q.tips,q.source?.label,q.source?.locator]
@@ -338,6 +408,7 @@ function selectPaper(id,replace=false) {
     try {
       localStorage.setItem(selectedPapersKey,JSON.stringify(next));
       selectedPapers=next;
+      recordSync?.schedule();
     } catch {
       if (["hall","history"].includes(route().screen)) render();
       flash("选卷无法保存到本机。");
@@ -390,6 +461,7 @@ function saveInterview(id, record) {
   const all=read(interviewKey,{});
   if (record) all[id]=record; else delete all[id];
   localStorage.setItem(interviewKey,JSON.stringify(all));
+  recordSync?.schedule();
 }
 
 async function gradeInterview(id) {
@@ -562,12 +634,15 @@ function results(a, bank) {
   const mainScore=manual?printManualScore(a.manualScore):a.grade?score(a.grade.score):isEssay?"待评分":"待录入";
   const duration=examDuration(a);
   const submitted=(a.manualOnly?"录入于 ":"已交卷 · ")+date(a.submittedAt)+(duration?" · "+duration:"");
+  const essayReview=Object.values(a.photoDrafts||{}).some(Boolean)?
+    (a.grade?"查看扫描件与修改建议 →":"查看扫描件与原卷 →"):
+    (a.grade?"查看作答、不足与修改建议 →":"查看原卷与解析 →");
   return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
     numberedTitle(a.paper)+" · V"+a.paper.version,submitted)+
     '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
     mainScore+(manual||a.grade?' <small>/ '+maximum+'</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
     '<div class="result-actions"><button class="button white" data-manual-result="'+html(a.id)+'">'+
-    (manual?"修改手动成绩":"录入成绩")+'</button>'+link(isEssay?(a.grade?"查看作答、不足与修改建议 →":"查看原卷与解析 →"):"查看行测解析","exam",a.id,"button white")+'</div></section>'+detail;
+    (manual?"修改手动成绩":"录入成绩")+'</button>'+link(isEssay?essayReview:"查看行测解析","exam",a.id,"button white")+'</div></section>'+detail;
 }
 
 function historyView() {
@@ -627,7 +702,10 @@ function historyView() {
   const activeRecords=catalog.filter(p=>byPaper.has(p.id)).length;
   const archived=byPaper.size-activeRecords;
   return heading("考试记录")+'<p class="paper-count">共 '+catalog.length+' 套 · 已有记录 '+activeRecords+' 套'+
-    (archived?' · 历史试卷 '+archived+' 套':'')+'</p><div class="paper-list">'+(pending+cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
+    (archived?' · 历史试卷 '+archived+' 套':'')+'</p>'+
+    (recordSync?'<section class="backup" aria-label="跨浏览器同步"><span data-sync-status role="status"></span>'+
+    '<button class="button secondary" data-sync-copy hidden>复制私有配对链接</button></section>':'')+
+    '<div class="paper-list">'+(pending+cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
     '<div class="backup"><button class="button secondary" data-export>导出备份</button>'+
     '<button class="button secondary" data-import>恢复备份</button>'+
     '<input type="file" hidden id="backup-file" accept=".json,.txt,application/json,text/plain"></div>';
@@ -669,6 +747,7 @@ async function render(focus=false) {
   if (token!==revision) return;
   topbar.hidden=takingExam;
   app.innerHTML=view;
+  if (recordSync&&screen==="history") showSyncStatus();
   const printedSheet=app.querySelector("[data-pdf-url]");
   if (printedSheet) import("./printed-reader.mjs?v=54").then(reader=>{
     if (printedSheet.isConnected) reader.show(printedSheet);
@@ -812,6 +891,7 @@ async function deletePaperRecords(id, section) {
   }
   localStorage.setItem(attemptsKey,JSON.stringify(remaining));
   attempts=remaining;
+  recordSync?.schedule();
   if (release&&section) go("hall");
   else await render(true);
 }
@@ -820,10 +900,11 @@ async function removePaperHistory(id) {
   const paper=findPaper(id);
   if (!paper || busy || dialog.open) return;
   const hasAnswers=attempts.some(a=>a.paper.id===id)||Object.keys(interviewRecord(id).answers).length;
-  const description=hasAnswers?"将删除本机保存的本卷作答、照片及成绩。":"将从考试记录移除这套试卷。";
+  const description=hasAnswers?"将删除本卷的作答、照片及成绩。":"将从考试记录移除这套试卷。";
+  const synced=recordSync?.linked?"删除会同步到已配对的浏览器。":"";
   busy=true;
   try {
-    if (!await confirm("删除试卷使用记录",paper.title+"。"+description+"可在试卷大厅重新选用此卷。","确认删除")) return;
+    if (!await confirm("删除试卷使用记录",paper.title+"。"+description+synced+"可在试卷大厅重新选用此卷。","确认删除")) return;
     await deletePaperRecords(id);
     flash("试卷使用记录已删除。");
   } catch { flash("未能完成使用记录删除，请重试。"); }
@@ -835,10 +916,11 @@ async function removeAttempt(id) {
   if (!a || busy || dialog.open) return;
   const keepsOther=attempts.some(other=>other.paper.id===a.paper.id&&other.section!==a.section);
   const after=keepsOther?"另一科记录将保留。":"此卷将回到试卷大厅，可重新选用。";
+  const synced=recordSync?.linked?"删除会同步到已配对的浏览器。":"";
   busy=true;
   try {
     if (!await confirm("删除考试记录",paperTitle(a.paper)+" · "+sections[a.section].short+
-      "。将从本机删除本卷该科的所有作答、照片和成绩。"+after,"确认删除")) return;
+      "。将删除本卷该科的作答、照片和成绩。"+synced+after,"确认删除")) return;
     await deletePaperRecords(a.paper.id,a.section);
     flash("考试记录已删除。");
   } catch { flash("未能完成记录删除，请重试。"); }
@@ -1377,6 +1459,22 @@ document.addEventListener("click",async event=>{
   }
   if (button.hasAttribute("data-export")) return downloadBackup();
   if (button.hasAttribute("data-import")) return app.querySelector("#backup-file").click();
+  if (button.hasAttribute("data-sync-copy")) {
+    const pairing=recordSync.pairingLink();
+    if (!pairing) return;
+    try {
+      await navigator.clipboard.writeText(pairing);
+      flash("已复制私有配对链接，请只在自己的浏览器打开。");
+    } catch {
+      const input=document.createElement("input");
+      input.readOnly=true;
+      input.value=pairing;
+      input.setAttribute("aria-label","私有配对链接");
+      button.after(input);
+      input.select();
+    }
+    return;
+  }
   if (grade) {
     const a=findAttempt(grade);
     if (!a) return;
@@ -1511,6 +1609,7 @@ window.addEventListener("online",()=>{
   updateCatalog().then(refreshCatalogView);
 });
 window.addEventListener("storage",event=>{
+  if (Object.values(syncGroups).includes(event.key)) recordSync?.schedule();
   if (event.key===privateCatalogKey) { mergeCatalog(); if (route().screen==="hall") render(); }
   if ([usageKey,deletedUsageKey].includes(event.key)&&["hall","history"].includes(route().screen)) render();
   if (event.key===selectedPapersKey) {
@@ -1559,6 +1658,7 @@ async function init() {
   await expiredAttempts();
   await render();
   if (!refreshNow) updateCatalog().then(refreshCatalogView);
+  recordSync?.start({snapshot:syncSnapshot,apply:applySyncedRecord,update:showSyncStatus,changed:syncedRecordsChanged});
   attempts.forEach(a=>offerGrade(a));
   setInterval(()=>{timer();expiredAttempts();},1000);
 }

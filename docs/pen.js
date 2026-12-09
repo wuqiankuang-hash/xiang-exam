@@ -170,13 +170,44 @@ async function readPhotos(key) {
   return (await storage(key))?.photos||[];
 }
 
-async function writePhotos(key,photos) {
+async function readAllPhotos() {
+  await flushWrites();
+  const db=await open();
+  return new Promise((resolve,reject)=>{
+    const transaction=db.transaction("draft","readonly");
+    const entries=[];
+    const request=transaction.objectStore("draft").openCursor();
+    request.onsuccess=()=>{
+      const cursor=request.result;
+      if (!cursor) return;
+      if (cursor.value.photos?.length) entries.push([cursor.key,cursor.value.photos]);
+      cursor.continue();
+    };
+    transaction.oncomplete=()=>resolve(entries);
+    transaction.onabort=()=>reject(transaction.error);
+  });
+}
+
+async function writePhotos(key,photos,expected) {
   const pending=Promise.resolve(writes.get(key)).catch(()=>{}).then(async()=>{
-    const draft=await storage(key);
-    await storage(key,{...draft,photos});
+    const db=await open();
+    return new Promise((resolve,reject)=>{
+      const transaction=db.transaction("draft","readwrite");
+      const drafts=transaction.objectStore("draft");
+      const request=drafts.get(key);
+      let matched=false;
+      request.onsuccess=()=>{
+        const draft=request.result;
+        if (expected!==undefined&&JSON.stringify(draft?.photos||[])!==JSON.stringify(expected)) return;
+        matched=true;
+        drafts.put({...draft,photos},key);
+      };
+      transaction.oncomplete=()=>resolve(matched);
+      transaction.onabort=()=>reject(transaction.error);
+    });
   });
   writes.set(key,pending);
-  try { await pending; }
+  try { return await pending; }
   finally { if (writes.get(key)===pending) writes.delete(key); }
 }
 
@@ -478,5 +509,5 @@ async function mount(details,key,options) {
   paint();
 }
 const flushWrites = () => Promise.all(writes.values());
-window.XiangInk={mount,exportPages,readPhotos,writePhotos,deleteAttempts,flushWrites};
+window.XiangInk={mount,exportPages,readPhotos,readAllPhotos,writePhotos,deleteAttempts,flushWrites};
 })();
