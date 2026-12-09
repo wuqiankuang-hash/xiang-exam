@@ -22,7 +22,7 @@ const usageKey = "xiang-exam-paper-usage-v1";
 const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 59;
+const appVersion = 60;
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
@@ -688,8 +688,7 @@ function examBook(a, bank) {
   const pager=window.XiangPaper.pager(position,pages,review?"解析":"试卷");
   const sheet=inline?printedQuestionReview(a,printed,inline,position):
     printed?printedObjectiveSheet(a,review?printed.analysisStart+position-1:position):window.XiangPaper.pageView(a,bank,position,id=>materialView(bank,id,true));
-  const quick=review?window.XiangQuickMath?.view(a.paper.id,inline?.[0])||"":"";
-  return bookHeading(a)+progress+quick+pager+sheet+pager;
+  return bookHeading(a)+progress+pager+sheet+pager;
 }
 
 function objectivePages(a,bank) {
@@ -728,7 +727,8 @@ function printedQuestionReview(a,printed,[groups,entries,materials],position) {
         (first?'<details class="review-source"'+(first===number?' open':'')+'><summary>查看第 '+first+'—'+(first+4)+' 题共用资料</summary>'+
           reviewClips(materials[first],"共用资料")+'</details>':'')+reviewClips(question,"第 "+number+" 题题目和选项")+
         '<section class="printed-review-detail"><h3>答案解析 <span class="review-answer">正确答案 '+printed.key[number-1]+'</span></h3>'+
-        reviewClips(analysis,"第 "+number+" 题原解析",printed.marks)+(window.XiangQuickMath?.question(a.paper.id,number)||"")+'</section></section>';
+        reviewClips(analysis,"第 "+number+" 题原解析",printed.marks)+
+        (window.XiangObjectiveMethods?.question(a.paper.id,number)||"")+'</section></section>';
     }).join("")+'</article>';
 }
 
@@ -1686,9 +1686,7 @@ document.addEventListener("click",async event=>{
       }
       else a.bookPage=page;
       save();await render();
-      const question=button.dataset.reviewQuestion&&app.querySelector("#review-question-"+button.dataset.reviewQuestion);
-      if (question) { question.focus({preventScroll:true}); question.scrollIntoView({block:"start"}); }
-      else window.scrollTo(0,0);
+      window.scrollTo(0,0);
     }
     return;
   }

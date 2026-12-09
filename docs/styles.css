@@ -281,18 +281,6 @@ dialog::backdrop { background:#102b20a6 }
 .review-answer {color:#18583a;background:#e2f3e6;}
 .review-detail {color:#244f88;background:#ebf2fd;}
 .review-method {color:#593589;background:#f1eafb;}
-.quick-math {max-width:930px;margin:0 auto 12px;border:1px solid #d9d0e5;border-radius:8px;background:#fff}
-.quick-math>summary,.quick-math-index>summary {padding:11px 14px;cursor:pointer;font-weight:700;color:#593589;min-height:44px}
-.quick-math-content {padding:0 14px 14px}
-.quick-math-content h3 {margin-top:16px;font-size:1rem}
-.quick-math-content dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:8px;margin:8px 0}
-.quick-math-content dl>div {padding:8px 10px;background:#f6f2fb;border-radius:5px}
-.quick-math-content dt {font-weight:700;color:#593589}
-.quick-math-content dd {margin:4px 0 0;line-height:1.55}
-.quick-math-index {border-top:1px solid #e9e4ee}
-.quick-math-index ul {list-style:none;margin:0;padding:0 0 8px}
-.quick-math-index li {display:flex;align-items:baseline;gap:9px;padding:5px 0;line-height:1.5}
-.quick-math-index button {flex:0 0 auto;min-width:5.4rem}
 .review-mistake {color:#794210;background:#fff1d8;}
 .book-analysis dl>div {margin:5px 0;padding:7px 10px;border-inline-start:3px solid currentColor;border-radius:3px;}
 .printed-pdf {padding:0;width:min(100%,900px);margin-inline:auto;overflow:hidden;}
