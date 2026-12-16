@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 76;
+const appVersion = 77;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -418,17 +418,56 @@ const newsLessons=[
   [4,30,8,"iryVI46xzeve"], [3,35,9,"i1VCT3m1x19a"],
   [2,10,2,"ilYtO3m1x0wh"], [1,29,7,"icxsz3hyi2lg"]
 ].flatMap(([month,pages,count,id])=>Array.from({length:count},(_,i)=>({
-  month,id,first:Math.floor(i*pages/count)+1,last:Math.floor((i+1)*pages/count)
+  month,id,pages,first:Math.floor(i*pages/count)+1,last:Math.floor((i+1)*pages/count)
 })));
 
 function newsSources(day) {
   const {month,id,first,last}=newsLessons[day%newsLessons.length];
   const phase=day<newsLessons.length?"精读":"复习 · 先回忆再翻页";
-  return '<p><strong>马克时政 · 2026 年 '+month+' 月 · 第 '+first+'–'+last+' 页</strong>（'+phase+'）</p>'+
-    '<p><a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/'+id+'">打开本月 PDF 下载页</a> · '+
+  return '<p><button type="button" class="button" data-news-day="'+day+'">点击阅读</button> <strong>马克时政 · 2026 年 '+month+' 月 · 第 '+first+'–'+last+' 页</strong>（'+phase+'）</p>'+
+    '<p><a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/'+id+'">网盘下载</a> · '+
     '<a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/b0mbgsd4f">全部月报</a></p>'+
     "最新政策补充："+ '<p><a href="https://www.gov.cn/" target="_blank" rel="noopener noreferrer">中国政府网</a> · '+
     '<a href="https://www.hunan.gov.cn/" target="_blank" rel="noopener noreferrer">湖南省政府门户网站</a></p>';
+}
+
+function openNews(day) {
+  const {month,first,last,pages}=newsLessons[day%newsLessons.length];
+  const file="./news/2026-"+month+".pdf";
+  const box=document.createElement("dialog");
+  box.className="news-reader";
+  box.setAttribute("aria-label","马克时政阅读");
+  box.innerHTML='<div class="news-bar"><button class="secondary">上一页</button><strong aria-live="polite"></strong><button class="secondary">下一页</button><button>关闭</button></div><div class="news-body"></div>';
+  const [prev,next,close]=box.querySelectorAll("button");
+  const body=box.querySelector(".news-body");
+  function showPage(page) {
+    box.querySelector("strong").textContent=month+" 月 · "+page+"/"+pages+" 页";
+    prev.disabled=page<=1;
+    next.disabled=page>=pages;
+    prev.onclick=()=>showPage(page-1);
+    next.onclick=()=>showPage(page+1);
+    body.innerHTML='<div role="status">正在打开月报…</div><canvas hidden></canvas>';
+    const sheet=document.createElement("section");
+    sheet.dataset.pdfUrl=file;
+    sheet.dataset.pdfPage=page;
+    sheet.append(...body.childNodes);
+    body.append(sheet);
+    body.scrollTop=0;
+    import("./printed-reader.mjs?v=58").then(reader=>reader.show(sheet)).catch(()=>{
+      sheet.querySelector("[role=status]").textContent="阅读器加载失败，请打开原文。";
+    });
+  }
+  const foot=document.createElement("a");
+  foot.href=file+"#page="+first;
+  foot.target="_blank";
+  foot.rel="noopener";
+  foot.textContent="本次第 "+first+"–"+last+" 页 · 打开 PDF 原文";
+  box.append(foot);
+  close.onclick=()=>box.close();
+  box.onclose=()=>box.remove();
+  document.body.append(box);
+  box.showModal();
+  showPage(first);
 }
 
 function readDailyProgress(date) {
@@ -2455,6 +2494,8 @@ async function restore(input) {
 }
 
 document.addEventListener("click",async event=>{
+  const newsButton=event.target.closest("[data-news-day]");
+  if (newsButton) return openNews(Number(newsButton.dataset.newsDay));
   const jump=event.target.closest("[data-jump-slot]");
   if (jump) {
     event.preventDefault();
