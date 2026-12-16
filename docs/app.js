@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 84;
+const appVersion = 85;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -158,6 +158,7 @@ function showSyncStatus() {
 
 function syncedRecordsChanged(groups) {
   const {screen,id}=route();
+  if (screen==="plan"&&app.querySelector(".lesson-pane")) {refreshPlanProgress(); return;}
   if (["practice","study"].includes(screen)) return;
   if (screen!=="roadmap"&&groups.has("plan")&&groups.size===1) {
     refreshPlanProgress();
@@ -814,7 +815,7 @@ function studyView(key,rawDay) {
     (key==="lesson-review"?assignedVideo(day):key==="video-review"?(lesson?courseLink("BV1hM4m1U7rA",page,lesson.title):"马克课程"):
       (attempt?link("查看本卷评分与建议","result",attempt.id):link("查看考试记录","history")))+
     prompts[key].map((prompt,i)=>'<label class="study-step"><input type="checkbox" data-step> '+(i+1)+'. '+prompt+'</label>').join("")+
-    (key==="essay-review"?'<label class="study-step">本次改写目标<input data-study-goal maxlength="120" placeholder="例如第 2 题，补上监督主体和整改期限" value="'+html(goal)+'"></label>':"")+
+    (key==="essay-review"?'<label class="study-step">本次改写目标<input data-study-goal maxlength="120" placeholder="例如第 2 题，补上监督主体和整改期限" value="'+html(goal||"")+'"></label>':"")+
 
     submission+'</article>';
 }
@@ -862,6 +863,16 @@ function submitStudy(button) {
     localStorage.setItem(syncGroups.study,JSON.stringify(results));
     savePlanTask(planDate(),key,true);
   } catch { return flash("保存失败，请检查本机存储。"); }
+  if (app.querySelector(".lesson-pane")) {
+    const pane=app.querySelector(".lesson-pane");
+    pane.finished=true;
+    if (key==="objective") pane.drafts?.delete("errors");
+    refreshPlanProgress();
+    if (!["objective","memory"].includes(key)) {
+      const rows=scheduleForDay(day);
+      return pickTask(rows[rows.findIndex(r=>r[0]===key)+1][0]);
+    }
+  }
   if (key==="lesson-review") return go("practice",String(day));
   if (!["memory","objective"].includes(key)) return go("plan");
   for (const field of answers) {
@@ -882,7 +893,7 @@ function submitStudy(button) {
 }
 
 function updatePlanSlot() {
-  const panel=app.querySelector("[data-plan-current]");
+
   const countdown=app.querySelector("[data-study-clock]");
   if (countdown) {
     const left=Math.max(0,Math.ceil((Number(countdown.dataset.studyClock)-Date.now())/1000));
@@ -890,28 +901,8 @@ function updatePlanSlot() {
   }
   const preview=app.querySelector("[data-preview-date]");
   if (preview&&preview.dataset.previewDate!==planDate()) return render();
-  if (!panel) return;
-  const plan=panel.closest("[data-plan-date]");
-  if (plan.dataset.planDate!==planDate()) return render();
-  const pending=[...plan.querySelectorAll("[data-plan-task]")].filter(task=>!task.checked);
-  const next=pending[0]?.closest("[data-plan-slot]");
-  const active=plan.querySelector("[data-current]");
-  if (active!==next) {
-    active?.removeAttribute("data-current");
-    next?.setAttribute("data-current","");
-  }
-  const remaining=pending.reduce((sum,input)=>sum+Number(input.closest("[data-plan-slot]").dataset.minutes),0);
-  const signature=pending.length+":"+next?.id+":"+remaining;
-  if (panel.dataset.progress===signature) return;
-  panel.dataset.progress=signature;
-  panel.querySelector("strong").textContent=next?"建议下一项":"今日任务已完成";
-  panel.querySelector("small").textContent=next?"剩余 "+pending.length+" 项 · 预计 "+durationText(remaining)+"（含未完成的运动）":"";
-  const link=panel.querySelector("a");
-  link.hidden=!next;
-  if (next) {
-    link.dataset.jumpSlot=next.id;
-    link.textContent=next.dataset.planSlot+" · "+durationText(Number(next.dataset.minutes));
-  }
+  const plan=app.querySelector("[data-plan-date]");
+  if (plan&&plan.dataset.planDate!==planDate()) return render();
 }
 
 function savePlanTask(date,key,checked) {
@@ -1074,50 +1065,120 @@ function roadmap(rawDay) {
 }
 
 function dailyPlan() {
-  const date=planDate();
-  if (date<startLabel) return '<section class="daily-plan" data-preview-date="'+date+'"><h1>首日计划预览</h1><p>'+startLabel+' · '+planSummary(0)+'</p>'+
-    link("查看首日学习重点","roadmap","0")+videoLibrary()+'<ol class="plan-list">'+scheduleForDay(0).map(([key,time,title,desc])=>
-    '<li class="plan-item"><span class="plan-time">'+durationText(time)+'</span><div class="plan-task"><strong>'+title+'</strong><p>'+desc+'</p>'+(key==='news'?newsSources(0):key==='lesson'?assignedVideo(0):key==='video'?courseLink('BV1hM4m1U7rA',2,'马克'):key==='essay-video'?courseLink('BV1YM4y137h3',3,'归纳概括'):'')+'</div></li>').join("")+'</ol></section>';
-  const done=readDailyProgress(date);
-  const day=planDay(date);
-  const {studyDay,topic}=planSession(day);
-  const schedule=scheduleForDay(day);
-  const tasks=schedule.filter(([key])=>key);
-  const paper=todayAssignment();
-  const interview=assignedInterview(day);
-  const [essayTopic,essayPage]=essayLesson(paper);
-  const essayAttempt=paper&&attempts.filter(a=>a.paper.id===paper.id&&a.section==="essay"&&a.submittedAt!==null)
-    .sort((a,b)=>b.submittedAt-a.submittedAt)[0];
-  const count=tasks.filter(([key])=>done.has(key)).length;
-  const streak=studyStreak(day);
-  const shortcuts=[
-    ["行测",topic[0],"practice"],
-    ["申论",paper?numberedTitle(paper):"暂无可用试卷","essay"],
-    ["面试",interview?numberedTitle(interview.paper)+" · 第 "+interview.question+" 题":"暂无可用题目","interview"]
-  ];
-  return '<section class="daily-plan" data-plan-date="'+html(date)+'"><header class="plan-heading"><h1>每日计划</h1>'+
-    '<div><span>'+html(date)+' · <span data-streak>连续学习 '+streak+' 天</span></span> <span data-plan-progress role="status">已完成 '+count+' / '+tasks.length+' 项</span></div></header>'+
-    '<p class="muted">'+planSummary(day)+'</p>'+
-    '<progress class="plan-meter" data-plan-meter aria-label="今日完成进度" max="'+tasks.length+'" value="'+count+'"></progress>'+
-    (recordSync?'<div class="plan-sync"><small data-sync-status role="status"></small> '+
-      '<button class="quiet" data-sync-copy hidden>复制私有配对链接</button></div>':"")+
-    '<div class="plan-shortcuts">'+shortcuts.map(([title,detail,target])=>
-      '<section class="plan-shortcut"><h2>'+title+'</h2><p>'+html(detail)+'</p>'+
-      planExamAction(target,paper,interview,day,false)+'</section>').join("")+'</div>'+
-    '<section class="plan-current" data-plan-current><strong></strong><a hidden href="#plan"></a><small></small></section>'+
-    videoLibrary()+'<h2 class="plan-list-heading">今日任务 · 建议用时</h2>'+
-    '<ol class="plan-list">'+schedule.map(([key,time,title,description,target],index)=>
-      '<li class="plan-item" tabindex="-1" id="plan-slot-'+index+'" data-plan-slot="'+html(title)+'" data-minutes="'+time+'"><span class="plan-time">'+durationText(time)+'</span><div class="plan-task">'+
-      (key?'<label><input type="checkbox" data-plan-task="'+key+'"'+(done.has(key)?' checked':'')+'> <strong>'+title+'</strong></label>':'<strong>'+title+'</strong>')+
-      (description?'<p>'+description+'</p>':'')+
-      (key==="news"?newsSources(day):"")+
-      (key==="video"?planCourse(date,studyDay):"")+
-      (key==="lesson"?'<p>'+assignedVideo(day)+'</p>':"")+
-      (key==="essay-video"?'<p>题型讲解 · '+courseLink("BV1YM4y137h3",essayPage,essayTopic)+
-        '</p><details><summary>按失分题型选课</summary>'+essayVideos.map(([name,p])=>courseLink("BV1YM4y137h3",p,name)).join(" · ")+'</details>':"")+
-      (target?'<div class="plan-actions">'+planExamAction(target,paper,interview,day)+' '+
-        (key==="essay-review"&&essayAttempt?link("查看本卷申论成绩","result",essayAttempt.id):"")+'</div>':'')+
-      '</div></li>').join("")+'</ol></section>';
+  const date=planDate(), preview=date<startLabel, day=planDay(date);
+  const rows=scheduleForDay(day), done=preview?new Set():readDailyProgress(date);
+  const count=rows.filter(([k])=>done.has(k)).length;
+  const key=(rows.find(([k])=>!done.has(k))||rows[0])[0];
+  const groups={news:"行测",essay:"申论",interview:"面试",exercise:"运动"};
+  return '<section class="desk" '+(preview?'data-preview-date':'data-plan-date')+'="'+date+'">'+
+    '<article class="lesson-pane" data-pane="'+key+'">'+lessonPane(key)+'</article>'+
+    '<aside class="plan-rail" aria-label="学习计划"><header><h1>'+(preview?"首日计划":"每日计划")+'</h1>'+
+    '<p>'+(preview?startLabel+" · 预览":date+' · <span data-streak>连续学习 '+studyStreak(day)+' 天</span>')+'</p>'+
+    '<small data-plan-progress>已完成 '+count+' / '+rows.length+' 项</small>'+
+    '<progress class="plan-meter" data-plan-meter max="'+rows.length+'" value="'+count+'" aria-label="计划进度"></progress></header>'+
+    '<div class="rail-list">'+rows.map(([id,n,name])=>
+      (groups[id]?'<h3>'+groups[id]+'</h3>':'')+
+      '<div class="rail-row">'+(preview?'':'<input aria-label="完成'+name+'" type="checkbox" data-plan-task="'+id+'"'+(done.has(id)?' checked':'')+'>')+
+      '<button type="button" data-pick="'+id+'" aria-pressed="'+(id===key)+'"><span>'+name+'</span><small>'+durationText(n)+'</small></button></div>').join("")+'</div>'+
+    '<footer>'+planSummary(day)+(recordSync&&!preview?'<div><small data-sync-status role="status"></small> <button class="quiet" data-sync-copy hidden>复制私有配对链接</button></div>':'')+'</footer></aside></section>';
+}
+
+function lessonPane(key,start=false) {
+  const date=planDate(),day=planDay(date),preview=date<startLabel;
+  const rows=scheduleForDay(day),i=rows.findIndex(r=>r[0]===key);
+  const [,minutes,title,desc]=rows[i];
+  const paper=todayAssignment(day), interview=assignedInterview(day);
+  const [type,page]=essayLesson(paper);
+  const media=["news","lesson","video","essay-video"].includes(key);
+  let content="";
+  if (key==="news") content=newsSources(day);
+  if (key==="lesson") content=assignedVideo(day);
+  if (key==="video") content=planCourse(date,day);
+  if (key==="essay-video") content=courseLink("BV1YM4y137h3",page,type)+
+    '<details><summary>按题型选课</summary>'+essayVideos.map(([label,p])=>courseLink("BV1YM4y137h3",p,label)).join("")+'</details>';
+  if (key==="practice") content=planPractice(day);
+  if (key==="essay") content=paper?'<h3>'+html(numberedTitle(paper))+'</h3><p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)]||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day)):"暂无试卷";
+  if (key==="interview"&&interview) content='<p>'+html(window.XiangInterviews?.[interview.paper.id]?.[interview.question-1]?.prompt||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day));
+  if (Object.hasOwn(studyLabels,key)) {
+    const timed=["objective","memory"].includes(key);
+    if (preview) content=key==="lesson-review"?assignedVideo(day):'<p>计划开始后可进入本项。</p>';
+    else if (timed&&!start) content='<h3>'+html(planSession(day).topic[0])+'</h3><p>点击开始后计时。</p><button class="button primary" data-begin="'+key+'">'+studyLabels[key]+'</button>';
+    else content=studyView(key,String(day));
+  }
+  const next=rows[i+1]?.[0];
+  return '<div class="pane-heading"><small>任务 '+(i+1)+' / '+rows.length+'　·　'+durationText(minutes)+'</small><h2>'+title+'</h2><p>'+desc+'</p></div>'+
+    (media?'<div class="inline-video"></div>':'')+'<div class="desk-content">'+content+'</div>'+
+    (media?videoLibrary():"")+
+    (next&& (preview||media)?'<button type="button" class="button primary" data-next="'+next+'">'+(preview?"下一项":"完成并继续")+' · '+rows[i+1][2]+'</button>':"")+
+    (key==="exercise"&&!preview?'<button class="button primary" data-next="">完成运动</button>':"");
+}
+
+function inlineVideo(button,auto=false) {
+  const host=app.querySelector(".inline-video");
+  const {video,episode,offset}=button.dataset;
+  const [name,cid]=window.XiangVideos[video][Number(episode)-1];
+  const frame=document.createElement("iframe");
+  frame.title=name;
+  frame.allow="autoplay; fullscreen; picture-in-picture";
+  frame.allowFullscreen=true;
+  frame.src="https://player.bilibili.com/player.html?"+new URLSearchParams({bvid:video,cid,p:episode,t:offset||0,autoplay:auto?1:0,danmaku:0});
+  host.replaceChildren(frame);
+  if (auto) host.closest(".lesson-pane").scrollTop=0;
+}
+
+function mountReviewSheets() {
+  const reviewSheets=[...app.querySelectorAll("[data-review-pdf]")];
+  if (reviewSheets.length) import("./printed-reader.mjs?v=66").then(reader=>{
+    if (reviewSheets.some(sheet=>sheet.isConnected)) reader.showClips(reviewSheets);
+  }).catch(()=>{
+    for (const sheet of reviewSheets) for (const status of sheet.querySelectorAll("[role=status]")) status.textContent="阅读器暂未加载，请重新打开本页。";
+  });
+}
+
+function mountPane() {
+  const pane=app.querySelector(".lesson-pane");
+  if (!pane) return;
+  const watch=pane.querySelector(".desk-content [data-video]");
+  const selected=app.querySelector('.rail-row [aria-pressed="true"]');
+  if (selected&&selected.closest(".rail-list").scrollTop===0) {
+    const list=selected.closest(".rail-list");
+    const delta=selected.getBoundingClientRect().bottom-list.getBoundingClientRect().bottom;
+    if (delta>0) list.scrollTop+=delta;
+  }
+  if (watch&&pane.querySelector(".inline-video")) inlineVideo(watch);
+  pane.querySelectorAll(".back-link,.page-heading").forEach(el=>el.hidden=true);
+  if (planDate()<startLabel) pane.querySelectorAll("[data-error-reason],[data-plan-finish]").forEach(el=>el.hidden=true);
+}
+
+function pickTask(key,start=false) {
+  const pane=app.querySelector(".lesson-pane");
+  if (!pane||(!start&&pane.dataset.pane===key)) return;
+  const selected=app.querySelector('[data-pick="'+key+'"]');
+  if (!selected) return;
+  const list=selected.closest(".rail-list");
+  app.querySelectorAll("[data-pick]").forEach(b=>b.setAttribute("aria-pressed",String(b===selected)));
+  const cache=pane.drafts??=new Map();
+  const old=pane.dataset.pane;
+  if (pane.querySelector("[data-step],[data-retry],[data-memory-answer]")&&!pane.finished) {
+    cache.set(old,{nodes:[...pane.childNodes],scroll:pane.scrollTop});
+  }
+  pane.finished=false;
+  pane.dataset.pane=key;
+  const draft=cache.get(key);
+  if (draft) {
+    pane.replaceChildren(...draft.nodes);
+    pane.scrollTop=draft.scroll;
+    cache.delete(key);
+  } else {
+    pane.innerHTML=lessonPane(key,start);
+    pane.scrollTop=0;
+  }
+  const r=selected.getBoundingClientRect(),bounds=list.getBoundingClientRect();
+  if (r.bottom>bounds.bottom) list.scrollTop+=r.bottom-bounds.bottom;
+  if (r.top<bounds.top) list.scrollTop+=r.top-bounds.top;
+  mountPane();
+  mountReviewSheets();
+  updatePlanSlot();
 }
 const findAttempt = id => attempts.find(item=>item.id===id);
 const findPaper = id => catalog.find(p=>p.id===id)||selectedPapers.find(p=>p.id===id)||
@@ -1872,12 +1933,8 @@ async function render(focus=false) {
   }).catch(()=>{
     if (printedSheet.isConnected) printedSheet.querySelector("[role=status]").textContent="试卷阅读器暂时无法加载，请检查网络后重新打开。";
   });
-  const reviewSheets=[...app.querySelectorAll("[data-review-pdf]")];
-  if (reviewSheets.length) import("./printed-reader.mjs?v=66").then(reader=>{
-    if (reviewSheets.some(sheet=>sheet.isConnected)) reader.showClips(reviewSheets);
-  }).catch(()=>{
-    for (const sheet of reviewSheets) for (const status of sheet.querySelectorAll("[role=status]")) status.textContent="阅读器暂未加载，请重新打开本页。";
-  });
+  mountPane();
+  mountReviewSheets();
   const target=currentAttempt();
   if (screen==="interview") {
     mountInterviewScans(id);
@@ -2545,7 +2602,20 @@ async function restore(input) {
 }
 
 document.addEventListener("click",async event=>{
+  if (event.target.closest('.desk a[href^="#study/errors/"]')) {event.preventDefault();return pickTask("errors");}
+  const action=event.target.closest("[data-pick],[data-next],[data-begin]");
+  if (action) {
+    if (action.dataset.begin) return pickTask(action.dataset.begin,true);
+    if (action.dataset.pick) return pickTask(action.dataset.pick);
+    const desk=action.closest(".desk");
+    if (desk.dataset.planDate===planDate()) {
+      markStudyDone(desk.querySelector(".lesson-pane").dataset.pane);
+      refreshPlanProgress();
+    }
+    return pickTask(action.dataset.next);
+  }
   const watch=event.target.closest("[data-video]");
+  if (watch&&watch.closest(".desk-content")&&app.querySelector(".inline-video")) return inlineVideo(watch,true);
   if (watch) return openCourse(watch.dataset.video,Number(watch.dataset.episode),Number(watch.dataset.offset)||0);
   const newsButton=event.target.closest("[data-news-day]");
   if (newsButton) return openNews(Number(newsButton.dataset.newsDay));
@@ -2572,6 +2642,7 @@ document.addEventListener("click",async event=>{
       try { savePlanTask(date,button.dataset.planFinish,true); }
       catch { return flash("无法在当前浏览器保存计划进度。"); }
     }
+    if (app.querySelector(".lesson-pane")) {refreshPlanProgress(); return pickTask("objective",true);}
     if (button.dataset.planFinish==="practice"&&Number(button.dataset.planDay)===planDay(date)) return (location.hash="#study/objective/"+button.dataset.planDay);
     location.hash=url("plan");
     return;
@@ -2760,6 +2831,8 @@ app.addEventListener("change",async event=>{
     const index=lessons.findIndex(lesson=>lesson.page===Number(file.value));
     if (index<0) return;
     app.querySelector("[data-plan-course-links]").innerHTML=planCourseLinks(lessons.slice(index,index+1));
+    const selectedVideo=app.querySelector("[data-plan-course-links] [data-video]");
+    if (selectedVideo&&app.querySelector(".inline-video")) inlineVideo(selectedVideo);
     try { localStorage.setItem(planCourseKey,JSON.stringify({date:planDate(),page:Number(file.value)})); }
     catch { flash("课程位置无法保存到本机。"); }
     return;
@@ -2822,7 +2895,7 @@ window.addEventListener("online",()=>{
 window.addEventListener("storage",event=>{
   if (Object.values(syncGroups).includes(event.key)) recordSync?.schedule();
   if (event.key===planProgressKey) { if (route().screen==="roadmap") render(); else refreshPlanProgress(); }
-  if (event.key===syncGroups.study&&route().screen==="plan") render();
+  if (event.key===syncGroups.study&&route().screen==="plan") refreshPlanProgress();
   if (event.key===privateCatalogKey) { mergeCatalog(); if (["hall","recycle"].includes(route().screen)) render(); }
   if (event.key===recycledPapersKey&&["hall","recycle"].includes(route().screen)) render();
   if ([usageKey,deletedUsageKey].includes(event.key)&&["hall","history"].includes(route().screen)) render();
