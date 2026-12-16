@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 80;
+const appVersion = 81;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -398,26 +398,27 @@ const dailySchedule = [
   ["lesson-review","10:10–10:20","行测跟课复盘","关掉视频，复述识别线索和解题步骤，用刚才的例题验证。","lesson-review"],
   ["practice","10:20–11:00","行测跟课练","前 30 分钟独立做同考点题，后 10 分钟核对并记录错因。","practice"],
   ["","11:00–13:00","午饭、午休",""],
-  ["essay","13:00–15:30","整套申论","纸笔限时 150 分钟，完成大作文后扫描交卷。","essay"],
-  ["essay-video","15:30–15:45","申论视频解析","交卷后，选最没把握的一题，按题型看对应讲解，记录老师如何找点和组织答案。"],
-  ["essay-review","15:45–16:00","申论复盘","对照自己的原答、视频方法和材料，找出一处失分原因。","essay-review"],
-  ["","16:00–17:00","晚饭、休息",""],
-  ["video","17:00–17:30","马克课程","跟着视频学 30 分钟，记下一个易混概念。"],
-  ["video-review","17:30–17:40","马克复盘","关闭视频，先回忆，再核对讲义。","video-review"],
-  ["recall","17:40–18:00","记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
-  ["interview","18:00–18:25","面试一题","3 分钟列提纲，12 分钟手写，3 分钟口述，7 分钟复盘。","interview"],
-  ["","18:25–18:35","短暂休息",""],
-  ["errors","18:35–19:15","行测错题复盘","遮住解析重做，先说出判断依据，再检查耗时。","errors"],
-  ["rewrite","19:15–19:45","申论改写","从下午圈出的题目开始，重写一题或一段。","rewrite"],
-  ["objective","19:45–20:15","行测限时混合练习","30 分钟内完成不同模块的题，记录耗时。","practice-review"],
-  ["memory","20:15–20:30","每日记忆检测","闭卷完成 10 题，核对后记录结果。","memory"],
+  ["recall","13:00–13:20","行测记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
+  ["objective","13:20–13:50","行测限时混合练习","30 分钟内完成不同模块的题，记录耗时。","practice-review"],
+  ["errors","13:50–14:40","行测错题复盘","前 30 分钟遮住解析重做，接着 10 分钟核对错因，最后 10 分钟再做一遍最慢的题。","errors"],
+  ["","14:40–14:50","短暂休息",""],
+  ["video","14:50–15:20","马克课程","跟着视频学 30 分钟，记下一个易混概念。"],
+  ["video-review","15:20–15:30","马克复盘","关闭视频，先回忆，再核对讲义。","video-review"],
+  ["memory","15:30–15:45","行测记忆检测","闭卷完成 10 题，核对后记录结果。","memory"],
+  ["","15:45–16:00","休息",""],
+  ["","16:00–16:45","晚饭、休息",""],
+  ["essay","16:45–19:15","整套申论","纸笔限时 150 分钟，完成大作文后扫描交卷。","essay"],
+  ["essay-video","19:15–19:30","申论视频解析","交卷后，选最没把握的一题，按题型看对应讲解，记录老师如何找点和组织答案。"],
+  ["essay-review","19:30–19:45","申论复盘","对照自己的原答、视频方法和材料，找出一处失分原因。","essay-review"],
+  ["rewrite","19:45–20:05","申论改写","重写刚才复盘的一题或一段，扫描后比较两次评分。","rewrite"],
+  ["interview","20:05–20:30","面试一题","3 分钟列提纲，12 分钟手写，3 分钟口述，7 分钟复盘。","interview"],
   ["exercise","20:30–21:30","运动","运动一小时。"],
   ["","21:30–22:00","回家",""]
 ];
 
 function scheduleForDay(day) {
   return day!==0?dailySchedule:dailySchedule.map(row=>row[0]==="recall"?
-    ["recall",row[1],row[2],"闭卷复述今天的行测方法和马克课程概念，再做巩固题。","recall"]:row);
+    ["recall",row[1],row[2],"闭卷复述上午的行测方法和例题思路，再做巩固题。","recall"]:row);
 }
 
 const newsLessons=[
@@ -486,7 +487,7 @@ function planPapers() {
 function planExamAction(subject,paper,interview,day,showDetail=true) {
   if (Object.hasOwn(studyLabels,subject)) return studyLink(subject,day);
   if (subject==="practice") return link("开始行测专项","practice",String(day));
-  if (subject==="practice-review") return '<a class="button primary" href="'+url("practice",String(day))+'/review">开始晚间行测</a>';
+  if (subject==="practice-review") return '<a class="button primary" href="'+url("practice",String(day))+'/review">开始行测混合练习</a>';
   if (subject==="interview") return interview?
     (showDetail?'<p>'+html(numberedTitle(interview.paper))+' · 第 '+interview.question+' 题</p>':"")+
     '<a class="button primary" href="'+url("interview",interview.paper.id)+'/'+interview.question+'">开始面试</a>':
@@ -732,12 +733,12 @@ function studyView(key,rawDay) {
   const prompts={
     "lesson-review":["不看笔记，说出「"+topic[0]+"」的识别线索。","复做视频例题，先独立写下第一步，再核对提示。"+topicSteps[planTopics.indexOf(topic)],"说出一个容易误选的选项和排除依据，再开始同考点练习。"],
     "video-review":[focus||"用一句话解释本节最重要的概念。","写两个容易混淆的说法，圈出决定对错的关键词。","举一个新例子，说明为什么符合这个概念，再回到视频核对。"],
-    "essay-review":["合上视频，写下老师找要点的顺序，对照原答标出不同之处。","看评分反馈，把漏掉的一条要点定位到材料原句。","在纸上记下题号和主要错因，给晚上留一个明确的改写目标。"],
-    rewrite:["遮住范文，按下午圈出的要求重新写一题或一段。","逐条比对材料，检查遗漏的主体、动作和结果是否补齐。","大声读一遍，删去空话，核对字数并标出改进的一句。"]
+    "essay-review":["合上视频，写下老师找要点的顺序，对照原答标出不同之处。","看评分反馈，把漏掉的一条要点定位到材料原句。","在纸上记下题号和主要错因，确定接下来的改写目标。"],
+    rewrite:["遮住范文，按复盘时圈出的要求重新写一题或一段。","逐条比对材料，检查遗漏的主体、动作和结果是否补齐。","大声读一遍，删去空话，核对字数并标出改进的一句。"]
   };
   const attempt=attempts.filter(a=>a.section==="essay"&&a.paper.id===todayAssignment()?.id&&a.submittedAt!==null).sort((a,b)=>b.submittedAt-a.submittedAt)[0];
   if (key==="rewrite") {
-    return intro+(goal?'<p>下午的目标 · '+html(goal)+'</p>':"")+
+    return intro+(goal?'<p>本次改写目标 · '+html(goal)+'</p>':"")+
       '<article class="paper-sheet readable-sheet">'+prompts.rewrite.map(text=>'<p>'+html(text)+'</p>').join("")+
       (attempt?.grade&&!attempt.manualOnly?rewriteLinks(attempt):
         '<p>先完成本卷申论首次评阅，取得分题评分后即可对比。</p>'+
@@ -747,7 +748,7 @@ function studyView(key,rawDay) {
     (key==="lesson-review"?courseLink(topic[1],topic[2],topic[0]):key==="video-review"?(lesson?courseLink("BV1hM4m1U7rA",page,lesson.title):"马克课程"):
       (attempt?link("查看本卷评分与建议","result",attempt.id):link("查看考试记录","history")))+
     prompts[key].map((prompt,i)=>'<label class="study-step"><input type="checkbox" data-step> '+(i+1)+'. '+prompt+'</label>').join("")+
-    (key==="essay-review"?'<label class="study-step">晚间改写目标<input data-study-goal maxlength="120" placeholder="例如第 2 题，补上监督主体和整改期限" value="'+html(goal)+'"></label>':"")+
+    (key==="essay-review"?'<label class="study-step">本次改写目标<input data-study-goal maxlength="120" placeholder="例如第 2 题，补上监督主体和整改期限" value="'+html(goal)+'"></label>':"")+
 
     submission+'</article>';
 }
@@ -992,7 +993,7 @@ function roadmap(rawDay) {
   const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
   const [,newsTime,newsTitle,newsTask]=scheduleForDay(day).find(([key])=>key==="news");
   const news=branch(newsTime+" · "+newsTitle,"<p>"+newsTask+"</p>"+newsSources(day));
-  const mark=lesson?branch("马克 · 公基常识",planCourseLinks([lesson],offset)+
+  const mark=lesson?branch("14:50–15:30 · 马克公基与复盘",planCourseLinks([lesson],offset)+
     '<p>闭卷解释核心概念，举一个例子，再核对易混点。</p>'):"";
   const checkpoint=[
     "做完后合上解析，写出判断的第一步。",
@@ -1001,11 +1002,11 @@ function roadmap(rawDay) {
     "复测一道旧错题，确认能独立做对并说清排除依据。"
   ][phase];
   const objective=branch("行测 · "+html(topic[0]),courseLink(topic[1],topic[2],topic[0])+
-    '<p>09:40 看课 → 10:10 闭卷复盘 → 10:20 同考点练习。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
+    '<p>09:40 看课 → 10:10 闭卷复盘 → 10:20 同考点练习。午休后 13:00 巩固 → 13:20 混合练习 → 13:50 错题复盘。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
   const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.match(/省市卷|县乡卷|行政执法卷|市直/)?.[0]||"整卷"):"暂无可用卷"),
     (paper?'<p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)])+'</p>':"")+
-    '<p>13:00 写整卷 → 15:30 看题型讲解 → 15:45 复盘。</p>'+courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，晚上改写并比较两次得分。</p>');
-  const oral=branch("面试 · "+(interview?setLabel(interview.paper)+" 第 "+interview.question+" 题":"暂无可用题"),
+    '<p>16:45 写整卷 → 19:15 看题型讲解 → 19:30 复盘 → 19:45 改写。</p>'+courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
+  const oral=branch("20:05–20:30 · 面试 · "+(interview?setLabel(interview.paper)+" 第 "+interview.question+" 题":"暂无可用题"),
     interview?'<p>'+html(interviewFocus[dailyPaperIds.indexOf(interview.paper.id)-9]?.[interview.question-1]||"结构化面试")+'</p><p>手写提纲，口述 3 分钟，补充一个可执行的细节。</p>':"");
   return '<section class="roadmap"><header class="plan-heading"><h1>长期计划</h1>'+
     link(preview?"定位首日":"定位今天","roadmap",String(today),"button secondary")+'</header>'+
@@ -1014,8 +1015,8 @@ function roadmap(rawDay) {
     '<div class="map-weeks">'+weekLinks+'</div><div class="map-goal"><strong>第 '+(week+1)+' 周 · '+
     (weeklyGoals[week]||"依据错题回练薄弱模块")+'</strong><p>'+studyPhases[phase][2]+'</p></div>'+
     '<div class="map-body"><div class="map-days">'+days+'</div><article><h2>'+date(day)+' · 学习重点</h2>'+
-    (day===today?link(preview?"预览首日计划":"进入今日计划","plan"):"")+'<div class="map-branches">'+news+objective+essay+mark+oral+
-    branch("记忆与复习","<p>重做到期错题，晚间闭卷检测 10 题。把仍然出错的题记下错因。</p>")+
+    (day===today?link(preview?"预览首日计划":"进入今日计划","plan"):"")+'<div class="map-branches">'+news+objective+mark+
+    branch("15:30–15:45 · 行测记忆检测","<p>闭卷检测 10 题，核对并记录错因。</p>")+essay+oral+
     '</div></article></div></section>';
 }
 
