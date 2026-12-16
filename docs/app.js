@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 77;
+const appVersion = 78;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -437,26 +437,11 @@ function openNews(day) {
   const box=document.createElement("dialog");
   box.className="news-reader";
   box.setAttribute("aria-label","马克时政阅读");
-  box.innerHTML='<div class="news-bar"><button class="secondary">上一页</button><strong aria-live="polite"></strong><button class="secondary">下一页</button><button>关闭</button></div><div class="news-body"></div>';
-  const [prev,next,close]=box.querySelectorAll("button");
+  box.innerHTML='<div class="news-bar"><strong></strong><button>关闭</button></div><div class="news-body">正在打开月报…</div>';
+  const close=box.querySelector("button");
   const body=box.querySelector(".news-body");
-  function showPage(page) {
-    box.querySelector("strong").textContent=month+" 月 · "+page+"/"+pages+" 页";
-    prev.disabled=page<=1;
-    next.disabled=page>=pages;
-    prev.onclick=()=>showPage(page-1);
-    next.onclick=()=>showPage(page+1);
-    body.innerHTML='<div role="status">正在打开月报…</div><canvas hidden></canvas>';
-    const sheet=document.createElement("section");
-    sheet.dataset.pdfUrl=file;
-    sheet.dataset.pdfPage=page;
-    sheet.append(...body.childNodes);
-    body.append(sheet);
-    body.scrollTop=0;
-    import("./printed-reader.mjs?v=58").then(reader=>reader.show(sheet)).catch(()=>{
-      sheet.querySelector("[role=status]").textContent="阅读器加载失败，请打开原文。";
-    });
-  }
+  const title=box.querySelector("strong");
+  title.textContent=month+" 月时政 · 第 "+first+" / "+pages+" 页";
   const foot=document.createElement("a");
   foot.href=file+"#page="+first;
   foot.target="_blank";
@@ -467,7 +452,9 @@ function openNews(day) {
   box.onclose=()=>box.remove();
   document.body.append(box);
   box.showModal();
-  showPage(first);
+  import("./news-reader.mjs?v=78").then(reader=>{
+    if (box.open) return reader.read(box,body,title,file,month,first);
+  }).catch(()=>{body.textContent="加载失败，请点击下方链接打开 PDF 原文。";});
 }
 
 function readDailyProgress(date) {

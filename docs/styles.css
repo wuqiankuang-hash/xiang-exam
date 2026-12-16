@@ -463,3 +463,7 @@ dialog.news-reader {width:min(100%,1050px);height:96vh;height:96dvh;max-width:10
 .news-body canvas {width:100%;height:auto}
 .news-reader>a {align-self:center;font-size:14px}
 body:has(.news-reader[open]) {overflow:hidden}
+
+.news-body {overflow-anchor:none;min-height:0;background:#e5e5e5}
+.news-body .news-page {position:relative;margin:0 0 8px;background:white;overflow:hidden}
+.news-page canvas {display:block;position:absolute;inset:0;height:100%}
