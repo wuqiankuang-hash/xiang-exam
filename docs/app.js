@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 92;
+const appVersion = 93;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -660,8 +660,10 @@ function planCourse(date,studyDay) {
     '<details><summary>全部 '+lessons.length+' 集</summary>'+planCourseLinks(lessons)+'</details>';
 }
 
+// National Civil Service Exam (国考) high-frequency priority order across the 26 planTopics.
+const planTopicOrder = [6,0,1,5,21,25,3,24,9,13,19,15,2,7,11,22,12,17,14,8,20,23,16,18,4,10];
 function planSession(day) {
-  const sessions=planTopics.slice().sort((a,b)=>Object.keys(videoNames).indexOf(a[1])-Object.keys(videoNames).indexOf(b[1])||a[2]-b[2]).map(topic=>{
+  const sessions=planTopicOrder.map(i=>planTopics[i]).map(topic=>{
     const seconds=window.XiangVideos?.[topic[1]]?.[topic[2]-1]?.[2]||3600;
     return {topic,offset:0,end:seconds,minutes:Math.ceil(seconds/60)};
   });
