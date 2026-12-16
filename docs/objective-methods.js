@@ -288,5 +288,12 @@ function question(paperId, number, renderCalculation) {
     '</ol></div><p><strong>检查</strong> '+escape(trap)+'</p></section>';
 }
 
-window.XiangObjectiveMethods={question};
+function guide(tags) {
+  return [...new Set(tags)].flatMap(tag=>{
+    const row=patterns[tag]||reasoningPatterns[tag];
+    return row?[{tag,title:row[0],trigger:row[1],steps:row[2],trap:row[3]}]:[];
+  });
+}
+
+window.XiangObjectiveMethods={question,guide};
 })();
