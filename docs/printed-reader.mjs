@@ -86,16 +86,18 @@ async function showClip(clip, url) {
   }
 }
 
-export function showClips(sheet) {
+export function showClips(sheets) {
   clipObserver?.disconnect();
-  const url=sheet.dataset.reviewPdf;
   const observer=new IntersectionObserver(entries=>{
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
       observer.unobserve(entry.target);
+      const url=entry.target.closest("[data-review-pdf]").dataset.reviewPdf;
       clipQueue=clipQueue.then(()=>showClip(entry.target,url));
     }
   },{rootMargin:"360px"});
   clipObserver=observer;
-  for (const clip of sheet.querySelectorAll("[data-clip-page]")) observer.observe(clip);
+  for (const sheet of sheets) {
+    for (const clip of sheet.querySelectorAll("[data-clip-page]")) observer.observe(clip);
+  }
 }
