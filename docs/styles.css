@@ -381,6 +381,14 @@ textarea,input:not([type]),input:is([type=text],[type=search],[type=number],[typ
 .plan-task input {width:1.2rem;height:1.2rem;margin:0;accent-color:var(--green)}
 .plan-task p {margin:.25rem 0;color:var(--soft)}
 .plan-task a {display:inline-block;margin-top:.3rem;color:var(--green)}
+.plan-task a.button.primary {color:white}
+.plan-paper {margin:0 0 1rem;padding:.8rem 1rem;background:var(--mint);border-radius:10px}
+.plan-paper strong {display:block;color:var(--green)}
+.plan-task select {display:block;max-width:100%;width:100%;margin:.2rem 0 .6rem;padding:.5rem;font:inherit}
+.plan-course-links {margin:.35rem 0 .7rem;padding-inline-start:1.25rem}
+.plan-course-links small {color:var(--soft)}
+.plan-task details {margin:.5rem 0}
+.plan-actions {margin-top:.45rem}
 @media (max-width:420px) {
   nav a {padding-inline:.35rem}
   .plan-item {grid-template-columns:1fr;gap:.2rem}
