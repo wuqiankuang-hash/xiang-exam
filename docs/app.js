@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 72;
+const appVersion = 73;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -159,7 +159,7 @@ function showSyncStatus() {
 function syncedRecordsChanged(groups) {
   const {screen,id}=route();
   if (["practice","study"].includes(screen)) return;
-  if (groups.has("plan")&&groups.size===1) {
+  if (screen!=="roadmap"&&groups.has("plan")&&groups.size===1) {
     refreshPlanProgress();
     return;
   }
@@ -338,7 +338,7 @@ const url = (screen,id="") => "#"+screen+(id?"/"+encodeURIComponent(id):"");
 const go = (screen,id) => { location.hash=url(screen,id); };
 function route() {
   const [screen,id,question] = location.hash.slice(1).split("/");
-  return { screen:["plan","rewrite","study","practice","hall","recycle","paper","exam","result","history","interview"].includes(screen)?screen:"plan",id,question };
+  return { screen:["plan","roadmap","rewrite","study","practice","hall","recycle","paper","exam","result","history","interview"].includes(screen)?screen:"plan",id,question };
 }
 const planStorage = "xiang-exam-daily-plan";
 const planCourseKey = "xiang-exam-plan-course";
@@ -461,11 +461,16 @@ function courseLink(id,page,title,offset=0) {
     '" target="_blank" rel="noopener noreferrer">'+html(title)+'</a>';
 }
 
+function markPage(date,studyDay) {
+  const saved=read(planCourseKey,{});
+  return saved.date===date?saved.page:Math.min(window.XiangMarkCourse?.length||86,2+Math.floor(studyDay/2));
+}
+
 function planCourse(date,studyDay) {
   const lessons=window.XiangMarkCourse??[];
   if (!lessons.length) return '<a href="https://www.bilibili.com/video/BV1hM4m1U7rA/" target="_blank" rel="noopener noreferrer">打开马克课程</a>';
   const saved=read(planCourseKey,{});
-  const page=saved.date===date?saved.page:Math.min(lessons.length,2+Math.floor(studyDay/2));
+  const page=markPage(date,studyDay);
   if (page>lessons.length) return '<p>已排完全部课程，可从目录选集复习。</p>'+
     '<details><summary>全部 '+lessons.length+' 集</summary>'+planCourseLinks(lessons)+'</details>';
   const index=Math.max(0,lessons.findIndex(lesson=>lesson.page===page));
@@ -814,8 +819,7 @@ function refreshPlanProgress() {
   plan.querySelector("[data-streak]").textContent="连续学习 "+studyStreak(planDay(planDate()))+" 天";
 }
 
-function todayAssignment() {
-  const day=planDay(planDate());
+function todayAssignment(day=planDay(planDate())) {
   const papers=planPapers();
   const active=dailyPaperIds.flatMap(id=>papers.filter(p=>p.id===id));
   return active[day%active.length];
@@ -840,6 +844,116 @@ function studyStreak(day) {
     else if (d!==day) break;
   }
   return streak;
+}
+
+const studyPhases=[
+  [0,"打牢基础","找出题干限制，写清每一步的依据。"],
+  [4,"专项提速","先判断题型，再选择用时最少的解法。"],
+  [8,"综合应用","混合练习时独立选方法，把遗漏和误判分开记录。"],
+  [11,"考前巩固","限时重做反复失分的题，检验能否稳定作答。"]
+];
+const weeklyGoals=[
+  "能从材料定位数据，概括时区分问题和原因","把题干限制转成筛选条件，分条组织答案",
+  "练习排除干扰项，把对策写到具体主体","整理四个模块的错因，复述高频解法",
+  "记录每组耗时，比较估算和精算","限时抓转折、条件和论证漏洞",
+  "判断何时用方程或计数，练习压缩申论表述","复测最慢的两类题，改写失分最多的一题",
+  "混合训练中先选会做的题，控制单题耗时","核对材料证据，减少凭印象判断",
+  "用新情境检验旧方法，口述答题逻辑","回查高频错题，查漏补缺",
+  "按考试节奏作答，复核时间分配和漏答"
+];
+const topicSteps=[
+  "先圈年份、地区和单位，再定位行列交叉处。","先看选项间距，再决定截几位比较分数。",
+  "盯住同一元素，依次检查方向、步长和循环。","圈出转折或递进词，先排除只复述背景的选项。",
+  "设总量为工期的公倍数，列出各队每天完成量。","先估结果范围，选项接近时再做精算。",
+  "区分现期、基期和增长量，先写单位再列式。","从点、线、面入手，检查每一幅是否符合规律。",
+  "用主体和中心观点筛标题，排除范围过宽的选项。","拆出主体、条件和行为，逐项检查必要条件。",
+  "画路程线段，判断相遇用速度和、追及用速度差。","先排相对面，再按相邻面公共边检查方向。",
+  "把选项的范围、时间、程度词逐个回原文核对。","用一句话描述题干词语关系，再按原顺序代入选项。",
+  "先定首句，利用代词和关联词捆绑相邻句。","拆出论据与结论，找出两者之间缺少的条件。",
+  "先问顺序是否影响结果，再处理重复和限制条件。","对照空格前后的话题与逻辑关系，代入读一遍。",
+  "列出等可能情况，比较直接计数和求反面哪种更快。","先定位结论，再检查反例、他因和因果倒置。",
+  "抓末句的新话题，排除已经讨论过的内容。","先看递进、转折和并列关系，再辨析词义。",
+  "想象切面经过哪些棱，核对交点数量。","标出已知边角，尝试相似、割补或等面积转化。",
+  "标出主题词，判断是总分、分总还是提出问题后给对策。","从搭配对象、感情色彩和程度轻重筛选近义词。"
+];
+const essayFocus=[
+  "生态文明 · 归纳现象、比较做法、拟评选方案","养老服务 · 梳理问题、提出对策、撰写汇报",
+  "文化自信 · 解释概念、拟讲话稿、提炼论点","特色产业 · 总结经验、分析充电设施短板",
+  "红色治理 · 提炼做法、撰写瓷都短评","交通拥堵 · 分析原因、提出文化产业建议",
+  "数字游民与乡村 · 分析双向作用、拟交流讲话","农村养老 · 概括措施、编写工作简报",
+  "城乡服务 · 梳理养殖特点、撰写汇报与案例","乡村文化 · 提炼村 BA 启示、评价艺术植入",
+  "社会信用与城市管理 · 归纳成效、拟倡议书","法治改革 · 梳理举措、评价营商环境、写短评",
+  "法治护苗 · 提炼做法、回应群众关切","人性化执法 · 分析尺度、论证执法温度",
+  "智能公共服务 · 归纳服务经验、写提案案由与建议"
+];
+const interviewFocus=[
+  ["岗位适应 · 初到乡镇如何赢得信任","综合分析 · 专业选择与就业","组织调研 · 合作社筹建"],
+  ["组织策划 · 景区文创选品和试销","综合分析 · 流量治理的边界","应急应变 · 停车纠纷调解"],
+  ["岗位认知 · 公平务实与面对批评","观点辨析 · 待发达地区的说法","宣传组织 · 未成年人保护"],
+  ["沟通协调 · 坦诚与分寸","组织协调 · 群众议事平台","群众工作 · 施工扰民投诉"],
+  ["哲理分析 · 从《苔》谈岗位价值","观点辨析 · 渺小和有所作为","应急应变 · 泥石流现场处置"],
+  ["社会现象 · 老旧小区改造","组织调研 · 高校毕业生就业","现场沟通 · 突发事故中的记者采访"]
+];
+
+function roadmap(rawDay) {
+  const today=planDay(planDate());
+  const weeks=Math.max(weeklyGoals.length,Math.ceil((today+1)/7));
+  const requested=Number(rawDay);
+  const day=rawDay&&Number.isInteger(requested)&&requested>=0&&requested<weeks*7?requested:today;
+  const week=Math.floor(day/7);
+  const phase=studyPhases.filter(([start])=>start<=week).length-1;
+  const date=d=>new Date(planStart+d*86400000).toISOString().slice(0,10).replaceAll("-","/");
+  const short=d=>date(d).slice(5);
+  const progress=read(planProgressKey,{});
+  const nav=(d,label,active)=>'<a href="#roadmap/'+d+'"'+(active?' aria-current="step"':"")+'>'+label+'</a>';
+  const phases=studyPhases.map(([start,title],i)=>nav(start*7,title,phase===i)).join("");
+  const first=studyPhases[phase][0];
+  const end=studyPhases[phase+1]?.[0]??weeks;
+  const weekLinks=Array.from({length:end-first},(_,i)=>{
+    const w=first+i;
+    return nav(w*7,"第 "+(w+1)+" 周 · "+short(w*7)+"–"+short(w*7+6),week===w);
+  }).join("");
+  const days=Array.from({length:7},(_,i)=>{
+    const d=week*7+i;
+    const tasks=dailySchedule.filter(([key,time])=>key&&(d||time.slice(0,5)>="13:00"));
+    const count=tasks.filter(([key])=>progress[date(d).replaceAll("/","-")+"-"+key]).length;
+    const weekday="日一二三四五六"[new Date(planStart+d*86400000).getUTCDay()];
+    return nav(d,(d===today?"今天 · ":"")+short(d)+" 周"+weekday+
+      (d<=today?" · "+count+"/"+tasks.length:"")+"<small>"+html(planSession(d).topic[0])+"</small>",d===day);
+  }).join("");
+  const {topic,studyDay}=planSession(day);
+  const page=markPage(date(day),studyDay);
+  const lesson=window.XiangMarkCourse?.find(item=>item.page===page);
+  const offset=read(planCourseKey,{}).date===date(day)?0:studyDay%2*1800;
+  const paper=todayAssignment(day);
+  const interview=assignedInterview(day);
+  const [type,part]=essayVideos[day%essayVideos.length];
+  const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
+  const mark=day&&lesson?branch("马克 · 公基常识",planCourseLinks([lesson],offset)+
+    '<p>闭卷解释核心概念，举一个例子，再核对易混点。</p>'):"";
+  const checkpoint=[
+    "做完后合上解析，写出判断的第一步。",
+    "挑两题计时重做，比较哪一步可以省去。",
+    "混合练习时，先写出识别这一题型的关键词。",
+    "复测一道旧错题，确认能独立做对并说清排除依据。"
+  ][phase];
+  const objective=branch("行测 · "+html(topic[0]),courseLink(topic[1],topic[2],topic[0])+
+    '<p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
+  const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.match(/省市卷|县乡卷|行政执法卷|市直/)?.[0]||"整卷"):"暂无可用卷"),
+    (paper?'<p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)])+'</p>':"")+
+    courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，晚上改写并比较两次得分。</p>');
+  const oral=branch("面试 · "+(interview?setLabel(interview.paper)+" 第 "+interview.question+" 题":"暂无可用题"),
+    interview?'<p>'+html(interviewFocus[dailyPaperIds.indexOf(interview.paper.id)-9]?.[interview.question-1]||"结构化面试")+'</p><p>手写提纲，口述 3 分钟，补充一个可执行的细节。</p>':"");
+  return '<section class="roadmap"><header class="plan-heading"><h1>长期计划</h1>'+
+    link("定位今天","roadmap",String(today),"button secondary")+'</header>'+
+    '<p class="muted">'+date(0)+' — '+date(weeks*7-1)+' · 备考周期暂排，笔试日期以官方公告为准。</p>'+
+    '<div class="map-root">2027 湖南省考</div><div class="map-phases">'+phases+'</div>'+
+    '<div class="map-weeks">'+weekLinks+'</div><div class="map-goal"><strong>第 '+(week+1)+' 周 · '+
+    (weeklyGoals[week]||"依据错题回练薄弱模块")+'</strong><p>'+studyPhases[phase][2]+'</p></div>'+
+    '<div class="map-body"><div class="map-days">'+days+'</div><article><h2>'+date(day)+' · 学习重点</h2>'+
+    (day===today?link("进入今日计划","plan"):"")+'<div class="map-branches">'+mark+objective+essay+oral+
+    branch("记忆与复习","<p>重做到期错题，晚间闭卷检测 10 题。把仍然出错的题记下错因。</p>")+
+    '</div></article></div></section>';
 }
 
 function dailyPlan() {
@@ -1586,7 +1700,7 @@ async function render(focus=false) {
   const {screen,id,question}=route();
   if (screen==="paper") return selectPaper(id,true);
   for (const item of document.querySelectorAll("[data-nav]")) {
-    if (item.dataset.nav===(["plan","practice","study"].includes(screen)||(screen==="interview"&&question)?"plan":"history")) item.setAttribute("aria-current","page");
+    if (item.dataset.nav===(screen==="roadmap"?"roadmap":["plan","practice","study"].includes(screen)||(screen==="interview"&&question)?"plan":"history")) item.setAttribute("aria-current","page");
     else item.removeAttribute("aria-current");
   }
   let view, presentedBank;
@@ -1616,7 +1730,8 @@ async function render(focus=false) {
       const task=presentedBank.essay.tasks.find(item=>String(item.id)===question);
       if (!task) throw new Error("找不到改写题目");
       view=rewriteView(attempt,task);
-    } else if (screen==="plan") view=dailyPlan();
+    } else if (screen==="roadmap") view=roadmap(id);
+    else if (screen==="plan") view=dailyPlan();
     else if (screen==="study") view=studyView(id,question);
     else if (screen==="practice") view=planPractice(/^\d{1,5}$/.test(id??"")?Number(id):planDay(planDate()),question==="review");
     else if (screen==="history") view=historyView();
@@ -2561,7 +2676,7 @@ window.addEventListener("online",()=>{
 });
 window.addEventListener("storage",event=>{
   if (Object.values(syncGroups).includes(event.key)) recordSync?.schedule();
-  if (event.key===planProgressKey) refreshPlanProgress();
+  if (event.key===planProgressKey) { if (route().screen==="roadmap") render(); else refreshPlanProgress(); }
   if (event.key===syncGroups.study&&route().screen==="plan") render();
   if (event.key===privateCatalogKey) { mergeCatalog(); if (["hall","recycle"].includes(route().screen)) render(); }
   if (event.key===recycledPapersKey&&["hall","recycle"].includes(route().screen)) render();
