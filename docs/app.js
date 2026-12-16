@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 73;
+const appVersion = 74;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -385,7 +385,8 @@ const planTopics = [
 ];
 const essayVideos = [["归纳概括",3],["综合分析",6],["提出对策",9],["应用文",12],["大作文",16]];
 const dailySchedule = [
-  ["recall","09:30–09:50","记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
+  ["news","09:30–09:40","时政精读","前 7 分钟读一条中央政策或湖南要闻，后 3 分钟合上原文，写下政策对象、主要措施和一个关键词。"],
+  ["recall","09:40–09:50","记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
   ["video","09:50–10:20","马克课程","跟着视频学 30 分钟，记下一个易混概念。"],
   ["video-review","10:20–10:30","马克复盘","关闭视频，先回忆，再核对讲义。","video-review"],
   ["lesson","10:30–11:00","行测专项视频","看例题时先暂停，独立判断第一步。"],
@@ -403,6 +404,18 @@ const dailySchedule = [
   ["exercise","20:30–21:30","运动","运动一小时。"],
   ["","21:30–22:00","回家",""]
 ];
+
+function scheduleForDay(day) {
+  if (day!==0) return dailySchedule;
+  const news=dailySchedule.find(([key])=>key==="news");
+  return dailySchedule.filter(([,time])=>time.slice(0,5)>="13:00").flatMap(row=>
+    row[0]==="errors"?[[news[0],"18:35–18:45",...news.slice(2)],[row[0],"18:45–19:15",...row.slice(2)]]:[row]);
+}
+
+function newsSources() {
+  return '<p><a href="https://www.gov.cn/" target="_blank" rel="noopener noreferrer">中国政府网</a> · '+
+    '<a href="https://www.hunan.gov.cn/" target="_blank" rel="noopener noreferrer">湖南省政府门户网站</a></p>';
+}
 
 function readDailyProgress(date) {
   const prefix=date.replaceAll("/","-")+"-";
@@ -915,7 +928,7 @@ function roadmap(rawDay) {
   }).join("");
   const days=Array.from({length:7},(_,i)=>{
     const d=week*7+i;
-    const tasks=dailySchedule.filter(([key,time])=>key&&(d||time.slice(0,5)>="13:00"));
+    const tasks=scheduleForDay(d).filter(([key])=>key);
     const count=tasks.filter(([key])=>progress[date(d).replaceAll("/","-")+"-"+key]).length;
     const weekday="日一二三四五六"[new Date(planStart+d*86400000).getUTCDay()];
     return nav(d,(d===today?"今天 · ":"")+short(d)+" 周"+weekday+
@@ -929,6 +942,8 @@ function roadmap(rawDay) {
   const interview=assignedInterview(day);
   const [type,part]=essayVideos[day%essayVideos.length];
   const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
+  const [,newsTime,newsTitle,newsTask]=scheduleForDay(day).find(([key])=>key==="news");
+  const news=branch(newsTime+" · "+newsTitle,"<p>"+newsTask+"</p>"+newsSources());
   const mark=day&&lesson?branch("马克 · 公基常识",planCourseLinks([lesson],offset)+
     '<p>闭卷解释核心概念，举一个例子，再核对易混点。</p>'):"";
   const checkpoint=[
@@ -951,7 +966,7 @@ function roadmap(rawDay) {
     '<div class="map-weeks">'+weekLinks+'</div><div class="map-goal"><strong>第 '+(week+1)+' 周 · '+
     (weeklyGoals[week]||"依据错题回练薄弱模块")+'</strong><p>'+studyPhases[phase][2]+'</p></div>'+
     '<div class="map-body"><div class="map-days">'+days+'</div><article><h2>'+date(day)+' · 学习重点</h2>'+
-    (day===today?link("进入今日计划","plan"):"")+'<div class="map-branches">'+mark+objective+essay+oral+
+    (day===today?link("进入今日计划","plan"):"")+'<div class="map-branches">'+news+mark+objective+essay+oral+
     branch("记忆与复习","<p>重做到期错题，晚间闭卷检测 10 题。把仍然出错的题记下错因。</p>")+
     '</div></article></div></section>';
 }
@@ -961,7 +976,7 @@ function dailyPlan() {
   const done=readDailyProgress(date);
   const day=planDay(date);
   const {studyDay,topic}=planSession(day);
-  const schedule=dailySchedule.filter(row=>day!==0||row[1].slice(0,5)>="13:00");
+  const schedule=scheduleForDay(day);
   const tasks=schedule.filter(([key])=>key);
   const paper=todayAssignment();
   const interview=assignedInterview(day);
@@ -989,6 +1004,7 @@ function dailyPlan() {
       '<li class="plan-item" tabindex="-1" id="plan-slot-'+index+'" data-plan-slot="'+html(title)+'" data-start="'+time.split("–")[0]+'" data-end="'+time.split("–")[1]+'"><span class="plan-time">'+time+'</span><div class="plan-task">'+
       (key?'<label><input type="checkbox" data-plan-task="'+key+'"'+(done.has(key)?' checked':'')+'> <strong>'+title+'</strong></label>':'<strong>'+title+'</strong>')+
       (description?'<p>'+description+'</p>':'')+
+      (key==="news"?newsSources():"")+
       (key==="video"?planCourse(date,studyDay):"")+
       (["lesson","practice"].includes(key)?'<p>'+courseLink(topic[1],topic[2],topic[0]+" · 视频")+'</p>':"")+
       (key==="essay-review"?'<p>'+courseLink("BV1YM4y137h3",essayPage,"小马哥申论专项 · "+essayTopic)+
