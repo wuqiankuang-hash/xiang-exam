@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 67;
+const appVersion = 68;
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
@@ -402,12 +402,12 @@ function planPapers() {
   return catalog.filter(paper=>!recycled[paper.id]);
 }
 
-function planExamAction(subject,paper,interview,day) {
+function planExamAction(subject,paper,interview,day,showDetail=true) {
   if (subject==="history") return '<a href="#history">查看成绩与解析</a>';
   if (subject==="practice") return link("开始行测专项","practice",String(day));
   if (subject==="practice-review") return '<a class="button primary" href="'+url("practice",String(day))+'/review">开始晚间行测</a>';
   if (subject==="interview") return interview?
-    '<p>'+html(numberedTitle(interview.paper))+' · 第 '+interview.question+' 题</p>'+
+    (showDetail?'<p>'+html(numberedTitle(interview.paper))+' · 第 '+interview.question+' 题</p>':"")+
     '<a class="button primary" href="'+url("interview",interview.paper.id)+'/'+interview.question+'">开始面试</a>':
     '<p>今日暂无排定的面试题。</p>';
   const label=sections[subject].short;
@@ -487,7 +487,41 @@ function planPractice(day,review=false) {
             (window.XiangObjectiveMethods?.question(paper.id,number,parts=>reviewClips(parts,"代入演算"))||"")+
             '</details></section>';
         }).join("")+'</article>';
-    }).join("");
+    }).join("")+(day===planDay(planDate())?
+      '<div class="plan-return actions"><button class="button primary" data-plan-finish="'+(review?"objective":"practice")+'" data-plan-day="'+day+'">完成行测，返回今日计划</button></div>':"");
+}
+
+function planTime(date=new Date()) {
+  return new Intl.DateTimeFormat("en-GB",{
+    timeZone:"Asia/Shanghai",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+  }).format(date);
+}
+
+function updatePlanSlot() {
+  const panel=app.querySelector("[data-plan-current]");
+  if (!panel) return;
+  const now=planTime();
+  if (panel.dataset.minute===now) return;
+  panel.dataset.minute=now;
+  const slots=[...app.querySelectorAll("[data-plan-slot]")];
+  const current=slots.find(slot=>slot.dataset.start<=now&&now<slot.dataset.end);
+  const next=current??slots.find(slot=>slot.dataset.start>now);
+  slots.forEach(slot=>slot.toggleAttribute("data-current",slot===current));
+  panel.querySelector("strong").textContent=current?"当前时段":next?"下一时段":"今日安排已结束";
+  const link=panel.querySelector("a");
+  link.hidden=!next;
+  if (next) {
+    link.href="#plan";
+    link.dataset.jumpSlot=next.id;
+    link.textContent=next.dataset.planSlot+" · "+next.dataset.start+"–"+next.dataset.end;
+  }
+}
+
+function savePlanTask(date,key,checked) {
+  const done=readDailyProgress(date);
+  if (checked) done.add(key);
+  else done.delete(key);
+  localStorage.setItem(planStorage,JSON.stringify({date,completed:[...done]}));
 }
 
 function dailyPlan() {
@@ -519,11 +553,24 @@ function dailyPlan() {
   });
   const interview=interviews[day%interviews.length];
   const [essayTopic,essayPage]=essayVideos[day%essayVideos.length];
+  const essayAttempt=paper&&attempts.filter(a=>a.paper.id===paper.id&&a.section==="essay"&&a.submittedAt!==null)
+    .sort((a,b)=>b.submittedAt-a.submittedAt)[0];
+  const count=tasks.filter(([key])=>done.has(key)).length;
+  const shortcuts=[
+    ["行测",weekday===5?"整卷限时训练":topic[0],weekday===5?"objective":"practice"],
+    ["申论",paper?numberedTitle(paper):"暂无可用试卷","essay"],
+    ["面试",interview?numberedTitle(interview.paper)+" · 第 "+interview.question+" 题":"暂无可用题目","interview"]
+  ];
   return '<section class="daily-plan" data-plan-date="'+html(date)+'"><header class="plan-heading"><h1>每日计划</h1>'+
-    '<div><span>'+html(date)+'</span> <span data-plan-progress role="status">已完成 '+tasks.filter(([key])=>done.has(key)).length+' / '+tasks.length+' 项</span></div></header>'+
-    '<div class="plan-paper"><strong>2027 湖南省考 · 第 '+(day+1)+' 天</strong> 今日整卷 '+(paper?html(numberedTitle(paper)):"暂无可用试卷")+'</div>'+
-    '<ol class="plan-list">'+schedule.map(([key,time,title,description,target])=>
-      '<li class="plan-item"><span class="plan-time">'+time+'</span><div class="plan-task">'+
+    '<div><span>'+html(date)+' · 第 '+(day+1)+' 天</span> <span data-plan-progress role="status">已完成 '+count+' / '+tasks.length+' 项</span></div></header>'+
+    '<progress class="plan-meter" data-plan-meter aria-label="今日完成进度" max="'+tasks.length+'" value="'+count+'"></progress>'+
+    '<div class="plan-shortcuts">'+shortcuts.map(([title,detail,target])=>
+      '<section class="plan-shortcut"><h2>'+title+'</h2><p>'+html(detail)+'</p>'+
+      planExamAction(target,paper,interview,day,false)+'</section>').join("")+'</div>'+
+    '<section class="plan-current" data-plan-current><strong></strong><a hidden href="#plan"></a></section>'+
+    '<h2 class="plan-list-heading">今日时间表</h2>'+
+    '<ol class="plan-list">'+schedule.map(([key,time,title,description,target],index)=>
+      '<li class="plan-item" tabindex="-1" id="plan-slot-'+index+'" data-plan-slot="'+html(title)+'" data-start="'+time.split("–")[0]+'" data-end="'+time.split("–")[1]+'"><span class="plan-time">'+time+'</span><div class="plan-task">'+
       (key?'<label><input type="checkbox" data-plan-task="'+key+'"'+(done.has(key)?' checked':'')+'> <strong>'+title+'</strong></label>':'<strong>'+title+'</strong>')+
       (description?'<p>'+description+'</p>':'')+
       (key==="video"?planCourse(date,studyDay):"")+
@@ -532,7 +579,8 @@ function dailyPlan() {
         ' '+courseLink("BV1NE41117dp",58,"申论刷题 · 湖南县乡卷")+
         ' '+courseLink("BV1NE41117dp",67,"申论刷题 · 湖南行政执法卷")+
         ' <a href="https://www.wenchaoedu.com/course/190" target="_blank" rel="noopener noreferrer">文超教育申论刷题课目录</a></p>':"")+
-      (target?'<div class="plan-actions">'+planExamAction(target,paper,interview,day)+'</div>':'')+
+      (target?'<div class="plan-actions">'+planExamAction(target,paper,interview,day)+' '+
+        (key==="essay-review"&&essayAttempt?link("查看本卷申论成绩","result",essayAttempt.id):"")+'</div>':'')+
       '</div></li>').join("")+'</ol></section>';
 }
 const findAttempt = id => attempts.find(item=>item.id===id);
@@ -696,7 +744,8 @@ function interviewView(paper,questions) {
   const {answers,grade}=interviewRecord(id);
   const phase=interviewRequests.get(id);
   const status=phase??interviewErrors.get(id)??(grade?"面试 AI 估分 "+score(grade.score)+" / 100 分":"");
-  return link("← 考试记录","history","","text-link")+heading("面试",numberedTitle(paper))+
+  return '<div class="plan-back-links">'+link("← 每日计划","plan","","text-link")+
+    link("考试记录","history","","text-link")+'</div>'+heading("面试",numberedTitle(paper))+
     '<article class="paper-sheet readable-sheet interview-book" aria-label="面试题本">'+
     (graded?'<p>纸笔作答后按题扫描。可以先识别、校对，也可以交卷时自动识别并评分。</p>':'')+
     questions.map(q=>{
@@ -897,7 +946,8 @@ function essay(a, task, review) {
 function bookHeading(a) {
   const review=a.submittedAt!==null;
   const objective=a.section==="objective";
-  const back=review&&!objective?link("← 成绩","result",a.id,"back-link"):link("← 考试记录","history","","back-link");
+  const back='<div class="plan-back-links">'+link("← 每日计划","plan","","back-link")+
+    (review&&!objective?link("成绩","result",a.id,"back-link"):link("考试记录","history","","back-link"))+'</div>';
   const mark='<div class="exam-actions"><button class="button secondary" data-manual-result="'+html(a.id)+'">'+
     (hasManualScore(a)?"修改成绩 · "+printManualScore(a.manualScore)+" 分":"录入行测成绩")+'</button></div>';
   const actions=review?(objective?mark:""):'<div class="exam-actions"><span class="timer" id="timer" role="timer">--:--:--</span>'+
@@ -1017,7 +1067,8 @@ function results(a, bank) {
   const essayReview=Object.values(a.photoDrafts||{}).some(Boolean)?
     (a.grade?"查看扫描件与修改建议 →":"查看扫描件与原卷 →"):
     (a.grade?"查看作答、不足与修改建议 →":"查看原卷与解析 →");
-  return link("← 考试记录","history","","back-link")+heading(sections[a.section].short+"成绩",
+  return '<div class="plan-back-links">'+link("← 每日计划","plan","","back-link")+
+    link("考试记录","history","","back-link")+'</div>'+heading(sections[a.section].short+"成绩",
     numberedTitle(a.paper)+" · V"+a.paper.version,submitted)+
     '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
     mainScore+(manual||a.grade?' <small>/ '+maximum+'</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
@@ -1086,7 +1137,8 @@ function historyView() {
     (recordSync?'<section class="backup" aria-label="跨浏览器同步"><span data-sync-status role="status"></span>'+
     '<button class="button secondary" data-sync-copy hidden>复制私有配对链接</button></section>':'')+
     '<div class="paper-list">'+(pending+cards||'<p class="empty">暂无考试记录</p>')+'</div>'+
-    '<div class="backup"><button class="button secondary" data-export>导出备份</button>'+
+    '<div class="backup">'+link("试卷回收站","recycle","","button secondary")+
+    '<button class="button secondary" data-export>导出备份</button>'+
     '<button class="button secondary" data-import>恢复备份</button>'+
     '<input type="file" hidden id="backup-file" accept=".json,.txt,application/json,text/plain"></div>';
 }
@@ -1096,7 +1148,7 @@ async function render(focus=false) {
   const {screen,id,question}=route();
   if (screen==="paper") return selectPaper(id,true);
   for (const item of document.querySelectorAll("[data-nav]")) {
-    if (item.dataset.nav===(["plan","practice"].includes(screen)?"plan":["result","history","interview"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
+    if (item.dataset.nav===(["plan","practice"].includes(screen)||(screen==="interview"&&question)?"plan":"history")) item.setAttribute("aria-current","page");
     else item.removeAttribute("aria-current");
   }
   let view, presentedBank;
@@ -1130,6 +1182,7 @@ async function render(focus=false) {
   if (token!==revision) return;
   topbar.hidden=takingExam;
   app.innerHTML=view;
+  if (screen==="plan") updatePlanSlot();
   if (recordSync&&screen==="history") showSyncStatus();
   const printedSheet=app.querySelector("[data-pdf-url]");
   if (printedSheet) import("./printed-reader.mjs?v=58").then(reader=>{
@@ -1809,6 +1862,14 @@ async function restore(input) {
 }
 
 document.addEventListener("click",async event=>{
+  const jump=event.target.closest("[data-jump-slot]");
+  if (jump) {
+    event.preventDefault();
+    const slot=document.getElementById(jump.dataset.jumpSlot);
+    slot?.focus({preventScroll:true});
+    slot?.scrollIntoView({block:"start"});
+    return;
+  }
   const pdf=event.target.closest("a[data-print]");
   if (pdf && (standalone()||pdf.pathname.includes("/personal-"))) {
     event.preventDefault();
@@ -1816,6 +1877,15 @@ document.addEventListener("click",async event=>{
   }
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
+  if (button.dataset.planFinish) {
+    const date=planDate();
+    if (Number(button.dataset.planDay)===planDay(date)) {
+      try { savePlanTask(date,button.dataset.planFinish,true); }
+      catch { return flash("无法在当前浏览器保存计划进度。"); }
+    }
+    location.hash=url("plan");
+    return;
+  }
   const {selectPaper:selection,start,id,download,restart,grade,bookPage,essayScroll}=button.dataset;
   if (button.hasAttribute("data-recycle-paper")||button.hasAttribute("data-restore-paper")) return setPaperRecycled(button);
   if (button.id==="refresh") return checkUpdates(button);
@@ -2009,17 +2079,16 @@ app.addEventListener("change",async event=>{
       await render();
       return flash("已进入新一天，请重新勾选今天的任务。");
     }
-    const done=readDailyProgress(date);
-    if (file.checked) done.add(file.dataset.planTask);
-    else done.delete(file.dataset.planTask);
     try {
-      localStorage.setItem(planStorage,JSON.stringify({date,completed:[...done]}));
+      savePlanTask(date,file.dataset.planTask,file.checked);
     } catch {
       file.checked=!file.checked;
       return flash("无法在当前浏览器保存计划进度。");
     }
     const tasks=[...app.querySelectorAll("[data-plan-task]")];
-    app.querySelector("[data-plan-progress]").textContent="已完成 "+tasks.filter(task=>task.checked).length+" / "+tasks.length+" 项";
+    const count=tasks.filter(task=>task.checked).length;
+    app.querySelector("[data-plan-progress]").textContent="已完成 "+count+" / "+tasks.length+" 项";
+    app.querySelector("[data-plan-meter]").value=count;
     return;
   }
   if (file.id==="backup-file") return restore(file);
@@ -2095,7 +2164,7 @@ async function init() {
   if (!refreshNow) updateCatalog().then(refreshCatalogView);
   recordSync?.start({snapshot:syncSnapshot,apply:applySyncedRecord,update:showSyncStatus,changed:syncedRecordsChanged});
   attempts.forEach(a=>offerGrade(a));
-  setInterval(()=>{timer();expiredAttempts();},1000);
+  setInterval(()=>{timer();expiredAttempts();updatePlanSlot();},1000);
 }
 init();
 })();

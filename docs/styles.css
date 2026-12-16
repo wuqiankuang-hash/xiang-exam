@@ -382,8 +382,27 @@ textarea,input:not([type]),input:is([type=text],[type=search],[type=number],[typ
 .plan-task p {margin:.25rem 0;color:var(--soft)}
 .plan-task a {display:inline-block;margin-top:.3rem;color:var(--green)}
 .plan-task a.button.primary {color:white}
-.plan-paper {margin:0 0 1rem;padding:.8rem 1rem;background:var(--mint);border-radius:10px}
-.plan-paper strong {display:block;color:var(--green)}
+.plan-meter {display:block;width:100%;height:.6rem;margin:0 0 1.1rem;accent-color:var(--green)}
+.plan-shortcuts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
+.plan-shortcut {display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:1rem;background:var(--paper);border:1px solid var(--line);border-radius:12px}
+.plan-shortcut h2 {margin:0;font-size:1.23rem;color:var(--green)}
+.plan-shortcut p {flex:1;margin:.35rem 0 .75rem;color:var(--soft);overflow-wrap:anywhere}
+.plan-shortcut .button {min-height:44px}
+.plan-current {display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .8rem;margin:1rem 0;padding:.8rem 1rem;background:var(--mint);border-radius:10px;color:var(--green)}
+.plan-current a {color:inherit;text-underline-offset:.2em}
+.plan-list-heading {margin:0 0 .55rem;font-size:1.2rem}
+.plan-item {scroll-margin-block-start:1rem}
+.plan-item[data-current] {background:var(--mint);box-shadow:inset .25rem 0 var(--green)}
+.plan-item:first-child {border-start-start-radius:inherit;border-start-end-radius:inherit}
+.plan-item:last-child {border-end-start-radius:inherit;border-end-end-radius:inherit}
+.plan-return {margin:1rem 0}
+.plan-back-links {display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem .9rem}
+@media(max-width:600px) {
+  .plan-shortcuts {grid-template-columns:1fr;gap:.5rem}
+  .plan-shortcut {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:.6rem;padding:.7rem}
+  .plan-shortcut p {margin:.15rem 0 0}
+  .plan-shortcut .button {grid-column:2;grid-row:1/span 2;align-self:center}
+}
 .plan-task select {display:block;max-width:100%;width:100%;margin:.2rem 0 .6rem;padding:.5rem;font:inherit}
 .plan-course-links {margin:.35rem 0 .7rem;padding-inline-start:1.25rem}
 .plan-course-links small {color:var(--soft)}
