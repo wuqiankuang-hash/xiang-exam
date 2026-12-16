@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 85;
+const appVersion = 86;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -539,7 +539,7 @@ function videoTime(seconds) {
 }
 function courseLink(id,page,title,offset=0) {
   const video=window.XiangVideos?.[id]?.[page-1];
-  if (!video) return '<a target="_blank" rel="noopener" href="https://www.bilibili.com/video/'+id+'/?p='+page+'">'+html(title)+'</a>';
+  if (!video) return "<span>课程目录未加载，请刷新重试。</span>";
   return '<button type="button" class="watch-course" data-video="'+id+'" data-episode="'+page+'" data-offset="'+offset+'">▶ '+html(videoNames[id])+" · P"+page+" · "+html(video[0])+" · "+videoTime(video[2])+(offset?" · 从 "+videoTime(offset)+" 看起":"")+'</button>';
 }
 function videoLibrary() {
@@ -547,12 +547,19 @@ function videoLibrary() {
   return '<details class="course-library"><summary>全部课程 · 9 门 · 375 集</summary>'+
     Object.entries(videoNames).map(([id,name])=>'<p>'+'<button class="watch-course" data-video="'+id+'" data-episode="1">'+name+" · "+window.XiangVideos[id].length+' 集</button>'+'</p>').join("")+'</details>';
 }
+function loadCourseFrame(frame,bvid,cid,p,t,auto) {
+  // Allow the player to run, but never grant popup or top navigation permissions.
+  frame.setAttribute("sandbox","allow-scripts allow-same-origin");
+  frame.allow="autoplay; fullscreen; picture-in-picture";
+  frame.allowFullscreen=true;
+  frame.src="https://player.bilibili.com/player.html?"+new URLSearchParams({bvid,cid,p,t,autoplay:auto?1:0,poster:0,danmaku:0});
+}
 function openCourse(id,page,offset) {
   if (!window.XiangVideos?.[id]?.[page-1]) return;
   const box=document.createElement("dialog");
   box.className="course-player";
   box.setAttribute("aria-label","课程视频");
-  box.innerHTML='<div class="news-bar"><strong>课程视频</strong><button type="button">关闭</button></div><select aria-label="选择课程"></select><select aria-label="选择分集"></select><iframe title="课程视频" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe><small>由哔哩哔哩提供，需联网。如无法播放，可<a target="_blank" rel="noopener">打开原视频</a>。</small>';
+  box.innerHTML='<div class="news-bar"><strong>课程视频</strong><button type="button">关闭</button></div><select aria-label="选择课程"></select><select aria-label="选择分集"></select><iframe title="课程视频"></iframe><small>由哔哩哔哩提供，需联网。</small>';
   const [course,episode]=box.querySelectorAll("select");
   const frame=box.querySelector("iframe");
   for (const [bv,label] of Object.entries(videoNames)) course.add(new Option(label,bv));
@@ -561,8 +568,7 @@ function openCourse(id,page,offset) {
     const [title,cid,duration]=window.XiangVideos[bv][p-1];
     const t=start<duration?start:0;
     frame.title=title;
-    frame.src="https://player.bilibili.com/player.html?"+new URLSearchParams({bvid:bv,cid,p,t,autoplay:1,danmaku:0});
-    box.querySelector("a").href="https://www.bilibili.com/video/"+bv+"/?p="+p+"&t="+t;
+    loadCourseFrame(frame,bv,cid,p,t,true);
   }
   function list(p,start) {
     episode.replaceChildren();
@@ -592,7 +598,7 @@ function markPage(date,studyDay) {
 
 function planCourse(date,studyDay) {
   const lessons=window.XiangMarkCourse??[];
-  if (!lessons.length) return '<a href="https://www.bilibili.com/video/BV1hM4m1U7rA/" target="_blank" rel="noopener noreferrer">打开马克课程</a>';
+  if (!lessons.length) return courseLink("BV1hM4m1U7rA",2,"马克课程");
   const saved=read(planCourseKey,{});
   const page=markPage(date,studyDay);
   if (page>lessons.length) return '<p>已排完全部课程，可从目录选集复习。</p>'+
@@ -1119,9 +1125,7 @@ function inlineVideo(button,auto=false) {
   const [name,cid]=window.XiangVideos[video][Number(episode)-1];
   const frame=document.createElement("iframe");
   frame.title=name;
-  frame.allow="autoplay; fullscreen; picture-in-picture";
-  frame.allowFullscreen=true;
-  frame.src="https://player.bilibili.com/player.html?"+new URLSearchParams({bvid:video,cid,p:episode,t:offset||0,autoplay:auto?1:0,danmaku:0});
+  loadCourseFrame(frame,video,cid,episode,offset||0,auto);
   host.replaceChildren(frame);
   if (auto) host.closest(".lesson-pane").scrollTop=0;
 }
