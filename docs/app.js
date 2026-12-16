@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 86;
+const appVersion = 87;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -394,8 +394,8 @@ function essayLesson(paper) {
   return essayVideos[types[dailyPaperIds.indexOf(paper?.id)]??0];
 }
 const dailySchedule = [
-  ["news",10,"时政精读","前 7 分钟按页码精读，选一条重点政策。后 3 分钟合上讲义，写出政策对象、措施和关键词，再核对。"],
-  ["lesson",60,"学 · 行测专项视频","暂停一道例题，先想第一步，再听讲解。"],
+  ["news",0,"时政视频与原文","每 5 天一次，按本节视频时长观看并对照对应月份时政原文，梳理重点政策与关键词。"],
+  ["lesson",0,"学 · 行测专项视频","按本集视频时长学习，暂停一道例题先想第一步，再听讲解。"],
   ["lesson-review",10,"学 · 闭卷复述","关掉视频，复述识别线索和解题步骤，用刚才的例题验证。","lesson-review"],
   ["practice",40,"练 · 同考点练习","先纸笔独立做题，再核对逐题解析并记录错因。","practice"],
   ["objective",15,"考 · 同考点限时检测","用另一组同考点题闭卷检测，交卷后查看解析。","objective"],
@@ -423,39 +423,52 @@ function planSummary(day) {
 
 function scheduleForDay(day) {
   const {minutes}=planSession(day);
-  return dailySchedule.map(row=>row[0]==="lesson"?[row[0],minutes,...row.slice(2)]:day===0&&row[0]==="recall"?
-    ["recall",row[1],row[2],"闭卷复述刚学的行测方法和例题思路，再做巩固题。","recall"]:row);
+  const news=hasNews(day)?newsSession(day):null;
+  return dailySchedule.flatMap(row=>{
+    if (row[0]==="news") return news?[[row[0],news.minutes,...row.slice(2)]]:[];
+    if (row[0]==="lesson") return [[row[0],minutes,...row.slice(2)]];
+    if (day===0&&row[0]==="recall") return [["recall",row[1],row[2],"闭卷复述刚学的行测方法和例题思路，再做巩固题。","recall"]];
+    return [row];
+  });
 }
 
-const newsLessons=[
-  [8,25,6,"ir5P046xzhkb"], [7,34,9,"iI03m46xzh4f"],
-  [6,47,12,"iZVrD46xzg9e"], [5,26,7,"iHk7R46xzfpe"],
-  [4,30,8,"iryVI46xzeve"], [3,35,9,"i1VCT3m1x19a"],
-  [2,10,2,"ilYtO3m1x0wh"], [1,29,7,"icxsz3hyi2lg"]
-].flatMap(([month,pages,count,id])=>Array.from({length:count},(_,i)=>({
-  month,id,pages,first:Math.floor(i*pages/count)+1,last:Math.floor((i+1)*pages/count)
-})));
+const newsCycle = 5;
+const newsMonths = [
+  [8,25,"ir5P046xzhkb"], [7,34,"iI03m46xzh4f"],
+  [6,47,"iZVrD46xzg9e"], [5,26,"iHk7R46xzfpe"],
+  [4,30,"iryVI46xzeve"], [3,35,"i1VCT3m1x19a"],
+  [2,10,"ilYtO3m1x0wh"], [1,29,"icxsz3hyi2lg"]
+];
+const hasNews = day => day%newsCycle===0;
+function newsSessions() {
+  return newsMonths.flatMap(([month,pages,id])=>{
+    const bv=month<=3?"BV1LBrTYxESr":"BV1NG411F783";
+    const list=(window.XiangVideos?.[bv]||[]).flatMap(([title,,seconds],i)=>
+      title.replace("【","").startsWith("2026年"+month+"月时政")?[{page:i+1,seconds}]:[]);
+    const items=list.length?list:[{page:1,seconds:3600}];
+    const allPages=items.map(item=>item.page);
+    return items.map(({page,seconds},i)=>({
+      month,id,pages,bv,page,seconds,minutes:Math.ceil(seconds/60),allPages,
+      first:Math.floor(i*pages/items.length)+1,last:Math.floor((i+1)*pages/items.length)
+    }));
+  });
+}
+function newsSession(day) {
+  const list=newsSessions(), slot=Math.floor(day/newsCycle);
+  return {slot,review:slot>=list.length,...list[slot%list.length]};
+}
 
 function newsVideo(day) {
-  const pos=day%newsLessons.length;
-  const {month}=newsLessons[pos];
-  const bv=month<=3?"BV1LBrTYxESr":"BV1NG411F783";
-  const pages=(window.XiangVideos?.[bv]||[]).flatMap(([title],i)=>title.replace("【","").startsWith("2026年"+month+"月时政")?[i+1]:[]);
-  const ordinal=pos-newsLessons.findIndex(row=>row.month===month);
-  if (!pages.length) return "";
-  const count=newsLessons.filter(row=>row.month===month).length;
-  const page=pages[ordinal%pages.length];
-  const duration=window.XiangVideos[bv][page-1][2];
-  const start=pages.length===1?Math.floor(duration*ordinal/count):0;
-  const end=pages.length===1?Math.floor(duration*(ordinal+1)/count):duration;
-  return '<p>同月选看 · '+(month<=3?"马克原课":"章晓铭补充课，非逐页讲解")+'</p>'+
-    courseLink(bv,page,"时政",start)+(pages.length===1?"<p>建议片段 "+videoTime(start)+" 至 "+videoTime(end)+"</p>":
-      '<details><summary>本月全部讲解</summary>'+pages.map(p=>courseLink(bv,p,"时政")).join("")+'</details>')+
+  const {month,bv,page,seconds,allPages}=newsSession(day);
+  if (!window.XiangVideos?.[bv]?.[page-1]) return "";
+  return '<p>配套视频 · '+(month<=3?"马克原课":"章晓铭补充课")+' · 时长 '+videoTime(seconds)+'</p>'+
+    courseLink(bv,page,"时政",0)+(allPages.length>1?
+      '<details><summary>本月全部讲解</summary>'+allPages.map(p=>courseLink(bv,p,"时政")).join("")+'</details>':"")+
     '<details><summary>更多月份 · 2026 年 9 月、10 月</summary>'+courseLink("BV1NG411F783",2,"9 月")+courseLink("BV1NG411F783",1,"10 月")+'</details>';
 }
 function newsSources(day) {
-  const {month,id,first,last}=newsLessons[day%newsLessons.length];
-  const phase=day<newsLessons.length?"精读":"复习 · 先回忆再翻页";
+  const {month,id,first,last,review}=newsSession(day);
+  const phase=review?"复习 · 先回忆再对照原文":"精读 · 对照视频看原文";
   return '<p><button type="button" class="button" data-news-day="'+day+'">点击阅读</button> <strong>马克时政 · 2026 年 '+month+' 月 · 第 '+first+'–'+last+' 页</strong>（'+phase+'）</p>'+
     '<p><a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/'+id+'">网盘下载</a> · '+
     '<a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/b0mbgsd4f">全部月报</a></p>'+
@@ -464,7 +477,7 @@ function newsSources(day) {
 }
 
 function openNews(day) {
-  const {month,first}=newsLessons[day%newsLessons.length];
+  const {month,first}=newsSession(day);
   const file="./news/2026-"+month+".pdf";
   const box=document.createElement("dialog");
   box.className="news-reader";
@@ -612,19 +625,15 @@ function planCourse(date,studyDay) {
 }
 
 function planSession(day) {
-  const sessions=planTopics.slice().sort((a,b)=>Object.keys(videoNames).indexOf(a[1])-Object.keys(videoNames).indexOf(b[1])||a[2]-b[2]).flatMap(topic=>{
+  const sessions=planTopics.slice().sort((a,b)=>Object.keys(videoNames).indexOf(a[1])-Object.keys(videoNames).indexOf(b[1])||a[2]-b[2]).map(topic=>{
     const seconds=window.XiangVideos?.[topic[1]]?.[topic[2]-1]?.[2]||3600;
-    const parts=Math.ceil(seconds/3600);
-    return Array.from({length:parts},(_,i)=>{
-      const offset=Math.floor(seconds*i/parts),end=Math.floor(seconds*(i+1)/parts);
-      return {topic,offset,end,minutes:Math.ceil((end-offset)/60)};
-    });
+    return {topic,offset:0,end:seconds,minutes:Math.ceil(seconds/60)};
   });
   return {studyDay:day,...sessions[day%sessions.length]};
 }
 function assignedVideo(day) {
   const {topic,offset,end}=planSession(day);
-  return courseLink(topic[1],topic[2],topic[0],offset)+"<p>本次学习 "+videoTime(offset)+" 至 "+videoTime(end)+" · "+topicSteps[planTopics.indexOf(topic)]+"</p>";
+  return courseLink(topic[1],topic[2],topic[0],offset)+"<p>本集视频时长 "+videoTime(end-offset)+" · "+topicSteps[planTopics.indexOf(topic)]+"</p>";
 }
 
 function planSpecialty(day,review=false) {
@@ -1041,8 +1050,10 @@ function roadmap(rawDay) {
   const interview=assignedInterview(day);
   const [type,part]=essayLesson(paper);
   const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
-  const [,newsTime,newsTitle,newsTask]=scheduleForDay(day).find(([key])=>key==="news");
-  const news=branch(durationText(newsTime)+" · "+newsTitle,"<p>"+newsTask+"</p>"+newsSources(day));
+  const newsRow=scheduleForDay(day).find(([key])=>key==="news");
+  const nextNewsDay=Math.ceil(day/newsCycle)*newsCycle;
+  const news=newsRow?branch(durationText(newsRow[1])+" · "+newsRow[2],"<p>"+newsRow[3]+"</p>"+newsSources(day)):
+    branch("时政 · 每 "+newsCycle+" 天一次","<p>今日不排时政，下次安排在 "+date(nextNewsDay)+"。</p>");
   const mark=lesson?branch("马克公基 · 看课 30 分钟，复盘 10 分钟",planCourseLinks([lesson],offset)+
     '<p>闭卷解释核心概念，举一个例子，再核对易混点。</p>'):"";
   const checkpoint=[
@@ -1075,7 +1086,7 @@ function dailyPlan() {
   const rows=scheduleForDay(day), done=preview?new Set():readDailyProgress(date);
   const count=rows.filter(([k])=>done.has(k)).length;
   const key=(rows.find(([k])=>!done.has(k))||rows[0])[0];
-  const groups={news:"行测",essay:"申论",interview:"面试",exercise:"运动"};
+  const groups={[rows[0][0]]:"行测",essay:"申论",interview:"面试",exercise:"运动"};
   return '<section class="desk" '+(preview?'data-preview-date':'data-plan-date')+'="'+date+'">'+
     '<article class="lesson-pane" data-pane="'+key+'">'+lessonPane(key)+'</article>'+
     '<aside class="plan-rail" aria-label="学习计划"><header><h1>'+(preview?"首日计划":"每日计划")+'</h1>'+
