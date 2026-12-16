@@ -525,6 +525,6 @@ body:has(.course-player[open]) {overflow:hidden}
 .guide-pill input{width:18px;height:18px;accent-color:var(--green)}
 .guide-pill:has(:checked){background:var(--mint);border-color:var(--green);color:var(--green);font-weight:650}
 .guide-tip{margin:8px 0 0;color:#8a4f0f;font-size:14px}
-.guide-preview-note{margin:10px 0 0;color:var(--soft);font-size:14px}
+.guide-preview-note,.guide-paper-note{margin:8px 0 0;color:var(--soft);font-size:14px}
 @media(max-width:820px){.desk{height:calc(100dvh - 180px);grid-template-columns:minmax(0,1fr) 195px;gap:8px}}
 @media(max-width:620px){.desk{display:flex;flex-direction:column;height:auto}.plan-rail{order:-1}.plan-rail header{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 12px}.rail-list{display:flex;flex:auto;overflow-x:auto;padding:4px}.rail-list h3{display:none}.rail-row{flex:none}.plan-rail footer{padding:6px 10px}.lesson-pane{height:68dvh}}

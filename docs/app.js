@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 90;
+const appVersion = 92;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -416,20 +416,50 @@ function durationText(minutes) {
   const hours=Math.floor(minutes/60), rest=minutes%60;
   return hours?hours+" 小时"+(rest?" "+rest+" 分钟":""):rest+" 分钟";
 }
+const dailyStudyMin = 465;
+const dailyStudyLimit = 510;
 function planSummary(day) {
   const total=scheduleForDay(day).reduce((sum,[key,n])=>sum+(key==="exercise"?0:n),0);
-  return "学习约 "+durationText(total)+" · 运动 1 小时 · 自选开始时间，休息自定";
+  return "学习约 "+durationText(total)+"（目标 "+durationText(dailyStudyMin)+"–"+durationText(dailyStudyLimit)+"）· 运动 1 小时 · 自选开始时间，休息自定";
 }
 
 function scheduleForDay(day) {
   const {minutes}=planSession(day);
   const news=hasNews(day)?newsSession(day):null;
-  return dailySchedule.flatMap(row=>{
+  let rows=dailySchedule.flatMap(row=>{
     if (row[0]==="news") return news?[[row[0],news.minutes,...row.slice(2)]]:[];
     if (row[0]==="lesson") return [[row[0],minutes,...row.slice(2)]];
     if (day===0&&row[0]==="recall") return [["recall",row[1],row[2],"闭卷复述刚学的行测方法和例题思路，再做巩固题。","recall"]];
     return [row];
   });
+  const total=list=>list.reduce((sum,[k,n])=>sum+(k==="exercise"?0:n),0);
+  // On 5-day news days, if adding Xingce video exceeds the daily study limit, skip the lesson video and do practice drills instead.
+  if (news&&total(rows)>dailyStudyLimit) rows=rows.filter(([k])=>k!=="lesson"&&k!=="lesson-review");
+  for (const drop of [["memory"],["video","video-review"],["recall"],["interview"]]) {
+    if (total(rows)<=dailyStudyLimit) break;
+    rows=rows.filter(([k])=>!drop.includes(k));
+  }
+  const over=total(rows)-dailyStudyLimit;
+  if (over>0) {
+    let rem=over;
+    rows=rows.map(row=>{
+      if (rem<=0||!["errors","practice"].includes(row[0])) return row;
+      const cut=Math.min(rem,Math.max(0,row[1]-15));
+      rem-=cut;
+      return [row[0],row[1]-cut,...row.slice(2)];
+    });
+  }
+  const short=dailyStudyMin-total(rows);
+  if (short>0) {
+    let add=short;
+    rows=rows.map(row=>{
+      if (add<=0||!["practice","errors"].includes(row[0])) return row;
+      const inc=row[0]==="practice"?Math.min(add,25):add;
+      add-=inc;
+      return [row[0],row[1]+inc,...row.slice(2)];
+    });
+  }
+  return rows;
 }
 
 const newsCycle = 5;
@@ -635,7 +665,9 @@ function planSession(day) {
     const seconds=window.XiangVideos?.[topic[1]]?.[topic[2]-1]?.[2]||3600;
     return {topic,offset:0,end:seconds,minutes:Math.ceil(seconds/60)};
   });
-  return {studyDay:day,...sessions[day%sessions.length]};
+  // Keep Xingce lesson progression intact when 5-day news days switch to practice drills.
+  const index=Math.max(0,day-Math.ceil(day/newsCycle));
+  return {studyDay:day,...sessions[index%sessions.length]};
 }
 function assignedVideo(day) {
   const {topic,offset,end}=planSession(day);
@@ -706,7 +738,7 @@ function planPractice(day,review=false) {
   const sets=planSpecialty(day);
   if (!sets.length) return link("← 每日计划","plan","","back-link")+'<p class="empty">当前没有可用的同考点题，请检查试卷目录或回收站。</p>';
   return link("← 每日计划","plan","","back-link")+heading("练 · "+title)+
-    '<p>纸笔作答。完成一个题组后，展开每题下方的解析复盘。</p>'+assignedVideo(day)+
+    '<p>在纸上独立演算作答。完成一个题组后，展开每题下方的解析在纸上红笔复盘。</p>'+assignedVideo(day)+
     studyQuestions(sets,"practice")+
     (day===planDay(planDate())?
       '<div class="plan-return actions"><button class="button primary" data-plan-finish="practice" data-plan-day="'+day+'">完成练习，进入同考点检测</button></div>':"");
@@ -794,17 +826,17 @@ function guidedLessonReview(day,preview=false,submission="") {
     (methods.length?methods.map(m=>"<p><strong>"+html(m.title)+"</strong></p><ol>"+m.steps.map(s=>"<li>"+html(s)+"</li>").join("")+"</ol>").join(""):"");
   const trapHtml=methods.length?methods.map(m=>"<p><strong>"+html(m.title)+"</strong>："+html(m.trap)+"</p>").join(""):"<p>对照错项最常见的偷换概念、口径错位或逻辑跳跃逐一排除。</p>";
   const cards=[
-    ["第 1 步 · 认题线索","合上笔记，说出「"+topic[0]+"」出现哪些题干特征时应立刻识别？","cue","先口头复述，或简要记下 1–2 个题干特征词…","先回忆再点 · 核对识别线索",cueHtml,"我已闭卷说出识别线索并完成核对"],
-    ["第 2 步 · 起手与通法","遇到这类题，第一步先做什么？后面怎么推进？挑一道视频例题在纸上默演一遍。","steps","写下你的起手动作和关键两步…","先回忆再点 · 核对标准通法步骤",stepsHtml,"我已理顺起手动作并用视频例题验证"],
-    ["第 3 步 · 避坑与排查","本课最容易在哪一步出错？说出至少一个常见陷阱和排除依据。","trap","记下最容易忽略的口径、条件或误选陷阱…","先回忆再点 · 核对易错避坑清单",trapHtml,"我已确认本课易错点与排除依据"]
+    ["第 1 步 · 认题线索","合上笔记，在纸上手写「"+topic[0]+"」的题干识别特征词。","先在纸上写再点 · 核对识别线索",cueHtml,"我已在纸上闭卷写出识别线索并核对"],
+    ["第 2 步 · 起手与通法","在纸上写出遇到这类题的第一步和后续推进步骤，并重演一道视频例题。","先在纸上写再点 · 核对标准通法步骤",stepsHtml,"我已在纸上理顺起手动作并验证例题"],
+    ["第 3 步 · 避坑与排查","在纸上写出本课最容易出错的一步、常见陷阱及排除依据。","先在纸上写再点 · 核对易错避坑清单",trapHtml,"我已在纸上记下本课易错点与排除依据"]
   ];
   const levels=["熟练，直接同考点刷题","基本掌握，做题中巩固","还有卡点，先回看对应片段"];
   return '<article class="paper-sheet readable-sheet guide-review">'+
     '<div class="guide-bar"><h3>'+html(topic[0])+'</h3><span class="guide-badge" data-guide-progress>已完成 0 / '+cards.length+' 步</span></div>'+
+    '<p class="guide-paper-note">全程在纸质笔记本上手写复盘，无需在软件内打字或书写。</p>'+
     '<details class="guide-video"><summary>卡壳时再回看本课视频</summary>'+assignedVideo(day)+'</details>'+
-    cards.map(([tag,ask,noteKey,ph,hintLabel,hintBody,checkText])=>
+    cards.map(([tag,ask,hintLabel,hintBody,checkText])=>
       '<section class="guide-card"><span class="guide-step-tag">'+tag+'</span><p class="guide-ask">'+html(ask)+'</p>'+
-      '<textarea class="guide-input" rows="2" data-guide-note="'+noteKey+'" placeholder="'+ph+'"></textarea>'+
       '<details class="guide-hint"><summary>'+hintLabel+'</summary><div class="guide-hint-body">'+hintBody+'</div></details>'+
       '<label class="study-step"><input type="checkbox" data-step> '+checkText+'</label></section>'
     ).join("")+
@@ -829,7 +861,7 @@ function studyView(key,rawDay) {
     const memory=key==="memory"||key==="objective";
     const count=sets.reduce((sum,set)=>sum+set.numbers.length,0);
     return intro+ (key==="objective"||key==="errors"?"<h2>"+html(planSession(day).topic[0])+"</h2>":"")+(memory?studyClock(day,key,15):"")+'<p>共 '+count+' 题。'+
-      (memory?"先在纸上答题，逐题填入所选字母。交卷后显示解析。":"先独立重做，再展开解析，记录错因并选择重做结果。")+'</p>'+
+      (memory?"全程在纸上手写演算答题，交卷前逐题选出纸上答案，交卷后显示解析。":"全程在纸上手写独立重做，再展开解析核对，选择错因与重做结果。")+'</p>'+
       studyQuestions(sets,memory?"memory":key)+submission;
   }
   const {studyDay}=planSession(day);
@@ -866,9 +898,8 @@ function studyView(key,rawDay) {
   return intro+'<article class="paper-sheet readable-sheet">'+
     (key==="video-review"?(lesson?courseLink("BV1hM4m1U7rA",page,lesson.title):"马克课程"):
       (attempt?link("查看本卷评分与建议","result",attempt.id):link("查看考试记录","history")))+
+    '<p class="guide-paper-note">在纸质笔记本上手写复盘，逐条核对后勾选完成。</p>'+
     prompts[key].map((prompt,i)=>'<label class="study-step"><input type="checkbox" data-step> '+(i+1)+'. '+prompt+'</label>').join("")+
-    (key==="essay-review"?'<label class="study-step">本次改写目标<input data-study-goal maxlength="120" placeholder="例如第 2 题，补上监督主体和整改期限" value="'+html(goal||"")+'"></label>':"")+
-
     submission+'</article>';
 }
 
@@ -1088,11 +1119,14 @@ function roadmap(rawDay) {
   const interview=assignedInterview(day);
   const [type,part]=essayLesson(paper);
   const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
-  const newsRow=scheduleForDay(day).find(([key])=>key==="news");
+  const dayRows=scheduleForDay(day);
+  const newsRow=dayRows.find(([key])=>key==="news");
+  const hasLesson=dayRows.some(([key])=>key==="lesson");
+  const hasMark=dayRows.some(([key])=>key==="video");
   const nextNewsDay=Math.ceil(day/newsCycle)*newsCycle;
   const news=newsRow?branch(durationText(newsRow[1])+" · "+newsRow[2],"<p>"+newsRow[3]+"</p>"+newsSources(day)):
     branch("时政 · 每 "+newsCycle+" 天一次","<p>今日不排时政，下次安排在 "+date(nextNewsDay)+"。</p>");
-  const mark=lesson?branch("马克公基 · 看课 30 分钟，复盘 10 分钟",planCourseLinks([lesson],offset)+
+  const mark=lesson&&hasMark?branch("马克公基 · 看课 30 分钟，复盘 10 分钟",planCourseLinks([lesson],offset)+
     '<p>闭卷解释核心概念，举一个例子，再核对易混点。</p>'):"";
   const checkpoint=[
     "做完后合上解析，写出判断的第一步。",
@@ -1100,8 +1134,8 @@ function roadmap(rawDay) {
     "混合练习时，先写出识别这一题型的关键词。",
     "复测一道旧错题，确认能独立做对并说清排除依据。"
   ][phase];
-  const objective=branch("行测 · "+html(topic[0]),assignedVideo(day)+
-    '<p>学完复述 10 分钟 → 同考点练习 40 分钟 → 独立检测 15 分钟 → 错题复盘 30 分钟 → 巩固 20 分钟。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
+  const objective=branch("行测 · "+html(topic[0])+(hasLesson?"":" · 今日刷题"),(hasLesson?assignedVideo(day):"<p>今日已排时政长课，不看行测新课视频，改为同考点刷题与错题复盘。</p>")+
+    '<p>'+(hasLesson?'引导复盘 10 分钟 → ':'')+'同考点练习 → 独立检测 15 分钟 → 错题复盘。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
   const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.match(/省市卷|县乡卷|行政执法卷|市直/)?.[0]||"整卷"):"暂无可用卷"),
     (paper?'<p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)])+'</p>':"")+
     '<p>写整卷 2 小时 30 分钟 → 看题型讲解 15 分钟 → 复盘 10 分钟 → 改写 15 分钟。</p>'+courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
@@ -2025,7 +2059,7 @@ async function render(focus=false) {
       }
     });
   }
-  for (const ink of app.querySelectorAll(".ink-pad")) {
+  for (const ink of app.querySelectorAll(".ink-pad[data-ink-task]")) {
     const number=Number(ink.dataset.inkTask);
     window.XiangInk.mount(ink,target.id+"/"+number,{
       readOnly:true,canWrite:()=>false
