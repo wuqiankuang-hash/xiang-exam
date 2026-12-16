@@ -467,3 +467,12 @@ body:has(.news-reader[open]) {overflow:hidden}
 .news-body {overflow-anchor:none;min-height:0;scroll-snap-type:none;touch-action:pan-y pinch-zoom}
 .news-body .news-page {position:relative;margin:0;background:white;overflow:hidden}
 .news-page canvas {display:block;position:absolute;inset:0;height:100%}
+
+.watch-course {display:inline-block;border:0;border-radius:8px;background:var(--mint);color:var(--green);white-space:normal;text-align:left;line-height:1.6;padding:10px 14px;min-height:44px;max-width:100%;overflow-wrap:anywhere}
+.course-library {margin:12px 0}
+.course-library summary {cursor:pointer;font-weight:700;color:var(--green)}
+dialog.course-player {width:min(96vw,1050px);max-height:95dvh;padding:12px}
+.course-player[open] {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.course-player select {width:100%;min-width:0;min-height:44px;font-size:16px}
+.course-player iframe {width:100%;aspect-ratio:16/9;height:auto;max-height:64dvh;border:0;background:black}
+body:has(.course-player[open]) {overflow:hidden}
