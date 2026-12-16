@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 75;
+const appVersion = 76;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -385,7 +385,7 @@ const planTopics = [
 ];
 const essayVideos = [["归纳概括",3],["综合分析",6],["提出对策",9],["应用文",12],["大作文",16]];
 const dailySchedule = [
-  ["news","09:30–09:40","时政精读","前 7 分钟读一条中央政策或湖南要闻，后 3 分钟合上原文，写下政策对象、主要措施和一个关键词。"],
+  ["news","09:30–09:40","时政精读","前 7 分钟按页码精读，选一条重点政策。后 3 分钟合上讲义，写出政策对象、措施和关键词，再核对。"],
   ["recall","09:40–09:50","记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
   ["video","09:50–10:20","马克课程","跟着视频学 30 分钟，记下一个易混概念。"],
   ["video-review","10:20–10:30","马克复盘","关闭视频，先回忆，再核对讲义。","video-review"],
@@ -412,8 +412,22 @@ function scheduleForDay(day) {
     row[0]==="errors"?[[news[0],"18:35–18:45",...news.slice(2)],[row[0],"18:45–19:15",...row.slice(2)]]:[row]);
 }
 
-function newsSources() {
-  return '<p><a href="https://www.gov.cn/" target="_blank" rel="noopener noreferrer">中国政府网</a> · '+
+const newsLessons=[
+  [8,25,6,"ir5P046xzhkb"], [7,34,9,"iI03m46xzh4f"],
+  [6,47,12,"iZVrD46xzg9e"], [5,26,7,"iHk7R46xzfpe"],
+  [4,30,8,"iryVI46xzeve"], [3,35,9,"i1VCT3m1x19a"],
+  [2,10,2,"ilYtO3m1x0wh"], [1,29,7,"icxsz3hyi2lg"]
+].flatMap(([month,pages,count,id])=>Array.from({length:count},(_,i)=>({
+  month,id,first:Math.floor(i*pages/count)+1,last:Math.floor((i+1)*pages/count)
+})));
+
+function newsSources(day) {
+  const {month,id,first,last}=newsLessons[day%newsLessons.length];
+  const phase=day<newsLessons.length?"精读":"复习 · 先回忆再翻页";
+  return '<p><strong>马克时政 · 2026 年 '+month+' 月 · 第 '+first+'–'+last+' 页</strong>（'+phase+'）</p>'+
+    '<p><a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/'+id+'">打开本月 PDF 下载页</a> · '+
+    '<a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/b0mbgsd4f">全部月报</a></p>'+
+    "最新政策补充："+ '<p><a href="https://www.gov.cn/" target="_blank" rel="noopener noreferrer">中国政府网</a> · '+
     '<a href="https://www.hunan.gov.cn/" target="_blank" rel="noopener noreferrer">湖南省政府门户网站</a></p>';
 }
 
@@ -943,7 +957,7 @@ function roadmap(rawDay) {
   const [type,part]=essayVideos[day%essayVideos.length];
   const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
   const [,newsTime,newsTitle,newsTask]=scheduleForDay(day).find(([key])=>key==="news");
-  const news=branch(newsTime+" · "+newsTitle,"<p>"+newsTask+"</p>"+newsSources());
+  const news=branch(newsTime+" · "+newsTitle,"<p>"+newsTask+"</p>"+newsSources(day));
   const mark=day&&lesson?branch("马克 · 公基常识",planCourseLinks([lesson],offset)+
     '<p>闭卷解释核心概念，举一个例子，再核对易混点。</p>'):"";
   const checkpoint=[
@@ -1004,7 +1018,7 @@ function dailyPlan() {
       '<li class="plan-item" tabindex="-1" id="plan-slot-'+index+'" data-plan-slot="'+html(title)+'" data-start="'+time.split("–")[0]+'" data-end="'+time.split("–")[1]+'"><span class="plan-time">'+time+'</span><div class="plan-task">'+
       (key?'<label><input type="checkbox" data-plan-task="'+key+'"'+(done.has(key)?' checked':'')+'> <strong>'+title+'</strong></label>':'<strong>'+title+'</strong>')+
       (description?'<p>'+description+'</p>':'')+
-      (key==="news"?newsSources():"")+
+      (key==="news"?newsSources(day):"")+
       (key==="video"?planCourse(date,studyDay):"")+
       (["lesson","practice"].includes(key)?'<p>'+courseLink(topic[1],topic[2],topic[0]+" · 视频")+'</p>':"")+
       (key==="essay-review"?'<p>'+courseLink("BV1YM4y137h3",essayPage,"小马哥申论专项 · "+essayTopic)+
