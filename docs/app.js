@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 66;
+const appVersion = 67;
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
@@ -529,7 +529,8 @@ function dailyPlan() {
       (key==="video"?planCourse(date,studyDay):"")+
       (["video","practice"].includes(key)?'<p>'+courseLink(topic[1],topic[2],topic[0]+" · 视频")+'</p>':"")+
       (key==="essay-review"?'<p>'+courseLink("BV1YM4y137h3",essayPage,"小马哥申论专项 · "+essayTopic)+
-        ' <a href="https://www.bilibili.com/video/BV1Qjtv6xENL/" target="_blank" rel="noopener noreferrer">申论整卷讲评示范</a>'+
+        ' '+courseLink("BV1NE41117dp",58,"申论刷题 · 湖南县乡卷")+
+        ' '+courseLink("BV1NE41117dp",67,"申论刷题 · 湖南行政执法卷")+
         ' <a href="https://www.wenchaoedu.com/course/190" target="_blank" rel="noopener noreferrer">文超教育申论刷题课目录</a></p>':"")+
       (target?'<div class="plan-actions">'+planExamAction(target,paper,interview,day)+'</div>':'')+
       '</div></li>').join("")+'</ol></section>';
