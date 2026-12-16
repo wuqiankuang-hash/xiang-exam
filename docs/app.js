@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 82;
+const appVersion = 83;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -393,33 +393,34 @@ function essayLesson(paper) {
   return essayVideos[types[dailyPaperIds.indexOf(paper?.id)]??0];
 }
 const dailySchedule = [
-  ["news","09:30–09:40","时政精读","前 7 分钟按页码精读，选一条重点政策。后 3 分钟合上讲义，写出政策对象、措施和关键词，再核对。"],
-  ["lesson","09:40–10:10","行测专项视频","暂停一道例题，先想第一步，再听讲解。"],
-  ["lesson-review","10:10–10:20","行测跟课复盘","关掉视频，复述识别线索和解题步骤，用刚才的例题验证。","lesson-review"],
-  ["practice","10:20–11:00","行测跟课练","前 30 分钟独立做同考点题，后 10 分钟核对并记录错因。","practice"],
-  ["","11:00–11:10","短暂休息",""],
-  ["recall","11:10–11:30","行测记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
-  ["objective","11:30–12:00","行测限时混合练习","30 分钟内完成不同模块的题，记录耗时。","practice-review"],
-  ["","12:00–13:30","午饭、午休",""],
-  ["errors","13:30–14:30","行测错题复盘","前 30 分钟遮住解析重做，再用 15 分钟核对错因，最后 15 分钟重做最慢的题。","errors"],
-  ["","14:30–14:40","短暂休息",""],
-  ["video","14:40–15:10","马克课程","跟着视频学 30 分钟，记下一个易混概念。"],
-  ["video-review","15:10–15:20","马克复盘","关闭视频，先回忆，再核对讲义。","video-review"],
-  ["memory","15:20–15:35","行测记忆检测","闭卷完成 10 题，核对后记录结果。","memory"],
-  ["","15:35–16:00","休息",""],
-  ["","16:00–17:00","晚饭、休息",""],
-  ["essay","17:00–19:30","整套申论","纸笔限时 150 分钟，完成大作文后扫描交卷。","essay"],
-  ["essay-video","19:30–19:45","申论视频解析","交卷后，选最没把握的一题，按题型看对应讲解，记录老师如何找点和组织答案。"],
-  ["essay-review","19:45–19:55","申论复盘","对照自己的原答、视频方法和材料，找出一处失分原因。","essay-review"],
-  ["rewrite","19:55–20:10","申论改写","重写刚才复盘的一题或一段，扫描后比较两次评分。","rewrite"],
-  ["interview","20:10–20:30","面试一题","3 分钟列提纲，9 分钟手写，3 分钟口述，5 分钟复盘。","interview"],
-  ["exercise","20:30–21:30","运动","运动一小时。"],
-  ["","21:30–22:00","回家",""]
+  ["news",10,"时政精读","前 7 分钟按页码精读，选一条重点政策。后 3 分钟合上讲义，写出政策对象、措施和关键词，再核对。"],
+  ["lesson",30,"行测专项视频","暂停一道例题，先想第一步，再听讲解。"],
+  ["lesson-review",10,"行测跟课复盘","关掉视频，复述识别线索和解题步骤，用刚才的例题验证。","lesson-review"],
+  ["practice",40,"行测跟课练","前 30 分钟独立做同考点题，后 10 分钟核对并记录错因。","practice"],
+  ["recall",20,"行测记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
+  ["objective",30,"行测限时混合练习","30 分钟内完成不同模块的题，记录耗时。","practice-review"],
+  ["errors",60,"行测错题复盘","前 30 分钟遮住解析重做，再用 15 分钟核对错因，最后 15 分钟重做最慢的题。","errors"],
+  ["video",30,"马克课程","跟着视频学 30 分钟，记下一个易混概念。"],
+  ["video-review",10,"马克复盘","关闭视频，先回忆，再核对讲义。","video-review"],
+  ["memory",15,"行测记忆检测","闭卷完成 10 题，核对后记录结果。","memory"],
+  ["essay",150,"整套申论","纸笔限时 150 分钟，完成大作文后扫描交卷。","essay"],
+  ["essay-video",15,"申论视频解析","交卷后，选最没把握的一题，按题型看对应讲解，记录老师如何找点和组织答案。"],
+  ["essay-review",10,"申论复盘","对照自己的原答、视频方法和材料，找出一处失分原因。","essay-review"],
+  ["rewrite",15,"申论改写","重写刚才复盘的一题或一段，扫描后比较两次评分。","rewrite"],
+  ["interview",20,"面试一题","3 分钟列提纲，9 分钟手写，3 分钟口述，5 分钟复盘。","interview"],
+  ["exercise",60,"运动","运动一小时。"],
 ];
+
+function durationText(minutes) {
+  const hours=Math.floor(minutes/60), rest=minutes%60;
+  return hours?hours+" 小时"+(rest?" "+rest+" 分钟":""):rest+" 分钟";
+}
+const studyMinutes=dailySchedule.reduce((sum,[key,n])=>sum+(key==="exercise"?0:n),0);
+const planSummary="学习约 "+durationText(studyMinutes)+" · 运动 1 小时 · 自选开始时间，休息自定";
 
 function scheduleForDay(day) {
   return day!==0?dailySchedule:dailySchedule.map(row=>row[0]==="recall"?
-    ["recall",row[1],row[2],"闭卷复述上午的行测方法和例题思路，再做巩固题。","recall"]:row);
+    ["recall",row[1],row[2],"闭卷复述刚学的行测方法和例题思路，再做巩固题。","recall"]:row);
 }
 
 const newsLessons=[
@@ -813,19 +814,6 @@ function submitStudy(button) {
   flash(result+"，错题已安排复习。");
 }
 
-function planTime(date=new Date()) {
-  return new Intl.DateTimeFormat("en-GB",{
-    timeZone:"Asia/Shanghai",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
-  }).format(date);
-}
-
-function slotRemaining(end) {
-  const [h,m]=end.split(":").map(Number);
-  const local=new Date(Date.now()+8*3600000);
-  const left=(h*60+m-local.getUTCHours()*60-local.getUTCMinutes())*60-local.getUTCSeconds();
-  return "还剩 "+Math.floor(left/60)+" 分 "+left%60+" 秒";
-}
-
 function updatePlanSlot() {
   const panel=app.querySelector("[data-plan-current]");
   const countdown=app.querySelector("[data-study-clock]");
@@ -836,29 +824,26 @@ function updatePlanSlot() {
   const preview=app.querySelector("[data-preview-date]");
   if (preview&&preview.dataset.previewDate!==planDate()) return render();
   if (!panel) return;
-  const now=planTime();
   const plan=panel.closest("[data-plan-date]");
   if (plan.dataset.planDate!==planDate()) return render();
   const pending=[...plan.querySelectorAll("[data-plan-task]")].filter(task=>!task.checked);
-  panel.querySelector("small").textContent=pending.length?"待完成 "+pending.length+" 项 · "+pending[0].nextElementSibling.textContent:"今日任务已完成";
+  const next=pending[0]?.closest("[data-plan-slot]");
   const active=plan.querySelector("[data-current]");
-  if (panel.dataset.minute===now) {
-    if (active) panel.querySelector("time").textContent=slotRemaining(active.dataset.end);
-    return;
+  if (active!==next) {
+    active?.removeAttribute("data-current");
+    next?.setAttribute("data-current","");
   }
-  panel.dataset.minute=now;
-  const slots=[...app.querySelectorAll("[data-plan-slot]")];
-  const current=slots.find(slot=>slot.dataset.start<=now&&now<slot.dataset.end);
-  const next=current??slots.find(slot=>slot.dataset.start>now);
-  slots.forEach(slot=>slot.toggleAttribute("data-current",slot===current));
-  panel.querySelector("strong").textContent=current?"当前时段":next?"下一时段":"今日安排已结束";
-  panel.querySelector("time").textContent=current?slotRemaining(current.dataset.end):"";
+  const remaining=pending.reduce((sum,input)=>sum+Number(input.closest("[data-plan-slot]").dataset.minutes),0);
+  const signature=pending.length+":"+next?.id+":"+remaining;
+  if (panel.dataset.progress===signature) return;
+  panel.dataset.progress=signature;
+  panel.querySelector("strong").textContent=next?"建议下一项":"今日任务已完成";
+  panel.querySelector("small").textContent=next?"剩余 "+pending.length+" 项 · 预计 "+durationText(remaining)+"（含未完成的运动）":"";
   const link=panel.querySelector("a");
   link.hidden=!next;
   if (next) {
-    link.href="#plan";
     link.dataset.jumpSlot=next.id;
-    link.textContent=next.dataset.planSlot+" · "+next.dataset.start+"–"+next.dataset.end;
+    link.textContent=next.dataset.planSlot+" · "+durationText(Number(next.dataset.minutes));
   }
 }
 
@@ -993,8 +978,8 @@ function roadmap(rawDay) {
   const [type,part]=essayLesson(paper);
   const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
   const [,newsTime,newsTitle,newsTask]=scheduleForDay(day).find(([key])=>key==="news");
-  const news=branch(newsTime+" · "+newsTitle,"<p>"+newsTask+"</p>"+newsSources(day));
-  const mark=lesson?branch("14:40–15:20 · 马克公基与复盘",planCourseLinks([lesson],offset)+
+  const news=branch(durationText(newsTime)+" · "+newsTitle,"<p>"+newsTask+"</p>"+newsSources(day));
+  const mark=lesson?branch("马克公基 · 看课 30 分钟，复盘 10 分钟",planCourseLinks([lesson],offset)+
     '<p>闭卷解释核心概念，举一个例子，再核对易混点。</p>'):"";
   const checkpoint=[
     "做完后合上解析，写出判断的第一步。",
@@ -1003,11 +988,11 @@ function roadmap(rawDay) {
     "复测一道旧错题，确认能独立做对并说清排除依据。"
   ][phase];
   const objective=branch("行测 · "+html(topic[0]),courseLink(topic[1],topic[2],topic[0])+
-    '<p>09:40 看课 → 10:10 闭卷复盘 → 10:20 同考点练习。11:10 巩固 → 11:30 混合练习 → 午休后 13:30 错题复盘。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
+    '<p>看课 30 分钟 → 闭卷复盘 10 分钟 → 同考点练习 40 分钟 → 巩固 20 分钟 → 混合练习 30 分钟 → 错题复盘 1 小时。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
   const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.match(/省市卷|县乡卷|行政执法卷|市直/)?.[0]||"整卷"):"暂无可用卷"),
     (paper?'<p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)])+'</p>':"")+
-    '<p>17:00 写整卷 → 19:30 看题型讲解 → 19:45 复盘 → 19:55 改写。</p>'+courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
-  const oral=branch("20:10–20:30 · 面试 · "+(interview?setLabel(interview.paper)+" 第 "+interview.question+" 题":"暂无可用题"),
+    '<p>写整卷 2 小时 30 分钟 → 看题型讲解 15 分钟 → 复盘 10 分钟 → 改写 15 分钟。</p>'+courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
+  const oral=branch("20 分钟 · 面试 · "+(interview?setLabel(interview.paper)+" 第 "+interview.question+" 题":"暂无可用题"),
     interview?'<p>'+html(interviewFocus[dailyPaperIds.indexOf(interview.paper.id)-9]?.[interview.question-1]||"结构化面试")+'</p><p>手写提纲，口述 3 分钟，补充一个可执行的细节。</p>':"");
   return '<section class="roadmap"><header class="plan-heading"><h1>长期计划</h1>'+
     link(preview?"定位首日":"定位今天","roadmap",String(today),"button secondary")+'</header>'+
@@ -1017,15 +1002,15 @@ function roadmap(rawDay) {
     (weeklyGoals[week]||"依据错题回练薄弱模块")+'</strong><p>'+studyPhases[phase][2]+'</p></div>'+
     '<div class="map-body"><div class="map-days">'+days+'</div><article><h2>'+date(day)+' · 学习重点</h2>'+
     (day===today?link(preview?"预览首日计划":"进入今日计划","plan"):"")+'<div class="map-branches">'+news+objective+mark+
-    branch("15:20–15:35 · 行测记忆检测","<p>闭卷检测 10 题，核对并记录错因。</p>")+essay+oral+
+    branch("15 分钟 · 行测记忆检测","<p>闭卷检测 10 题，核对并记录错因。</p>")+essay+oral+branch("运动 · 1 小时","<p>完成学习后运动。</p>")+
     '</div></article></div></section>';
 }
 
 function dailyPlan() {
   const date=planDate();
-  if (date<startLabel) return '<section class="daily-plan" data-preview-date="'+date+'"><h1>首日计划预览</h1><p>'+startLabel+' · 09:30 开始，届时按当天日期记录进度。</p>'+
+  if (date<startLabel) return '<section class="daily-plan" data-preview-date="'+date+'"><h1>首日计划预览</h1><p>'+startLabel+' · '+planSummary+'</p>'+
     link("查看首日学习重点","roadmap","0")+'<ol class="plan-list">'+scheduleForDay(0).map(([,time,title,desc])=>
-    '<li class="plan-item"><span class="plan-time">'+time+'</span><div class="plan-task"><strong>'+title+'</strong><p>'+desc+'</p></div></li>').join("")+'</ol></section>';
+    '<li class="plan-item"><span class="plan-time">'+durationText(time)+'</span><div class="plan-task"><strong>'+title+'</strong><p>'+desc+'</p></div></li>').join("")+'</ol></section>';
   const done=readDailyProgress(date);
   const day=planDay(date);
   const {studyDay,topic}=planSession(day);
@@ -1045,16 +1030,17 @@ function dailyPlan() {
   ];
   return '<section class="daily-plan" data-plan-date="'+html(date)+'"><header class="plan-heading"><h1>每日计划</h1>'+
     '<div><span>'+html(date)+' · <span data-streak>连续学习 '+streak+' 天</span></span> <span data-plan-progress role="status">已完成 '+count+' / '+tasks.length+' 项</span></div></header>'+
+    '<p class="muted">'+planSummary+'</p>'+
     '<progress class="plan-meter" data-plan-meter aria-label="今日完成进度" max="'+tasks.length+'" value="'+count+'"></progress>'+
     (recordSync?'<div class="plan-sync"><small data-sync-status role="status"></small> '+
       '<button class="quiet" data-sync-copy hidden>复制私有配对链接</button></div>':"")+
     '<div class="plan-shortcuts">'+shortcuts.map(([title,detail,target])=>
       '<section class="plan-shortcut"><h2>'+title+'</h2><p>'+html(detail)+'</p>'+
       planExamAction(target,paper,interview,day,false)+'</section>').join("")+'</div>'+
-    '<section class="plan-current" data-plan-current><strong></strong><a hidden href="#plan"></a><time></time><small></small></section>'+
-    '<h2 class="plan-list-heading">今日时间表</h2>'+
+    '<section class="plan-current" data-plan-current><strong></strong><a hidden href="#plan"></a><small></small></section>'+
+    '<h2 class="plan-list-heading">今日任务 · 建议用时</h2>'+
     '<ol class="plan-list">'+schedule.map(([key,time,title,description,target],index)=>
-      '<li class="plan-item" tabindex="-1" id="plan-slot-'+index+'" data-plan-slot="'+html(title)+'" data-start="'+time.split("–")[0]+'" data-end="'+time.split("–")[1]+'"><span class="plan-time">'+time+'</span><div class="plan-task">'+
+      '<li class="plan-item" tabindex="-1" id="plan-slot-'+index+'" data-plan-slot="'+html(title)+'" data-minutes="'+time+'"><span class="plan-time">'+durationText(time)+'</span><div class="plan-task">'+
       (key?'<label><input type="checkbox" data-plan-task="'+key+'"'+(done.has(key)?' checked':'')+'> <strong>'+title+'</strong></label>':'<strong>'+title+'</strong>')+
       (description?'<p>'+description+'</p>':'')+
       (key==="news"?newsSources(day):"")+
