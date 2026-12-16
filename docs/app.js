@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 79;
+const appVersion = 80;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -345,7 +345,10 @@ const planCourseKey = "xiang-exam-plan-course";
 const planDate = () => new Intl.DateTimeFormat("zh-CN", {
   timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit"
 }).format();
-const planStart = Date.UTC(2026,11,16);
+const planStart = Date.UTC(2026,11,17);
+const startLabel= new Date(planStart).toISOString().slice(0,10).replaceAll("-","/");
+// Existing synced reviews and timers count days from December 16.
+const recordDay=day=>day+(planStart-Date.UTC(2026,11,16))/86400000;
 function planDay(date) {
   const [year,month,day]=date.split("/").map(Number);
   return Math.max(0,Math.floor((Date.UTC(year,month-1,day)-planStart)/86400000));
@@ -384,17 +387,24 @@ const planTopics = [
   ["言语理解 · 词义辨析",languageCourse,14,["wordGaps","wordGap"]]
 ];
 const essayVideos = [["归纳概括",3],["综合分析",6],["提出对策",9],["应用文",12],["大作文",16]];
+function essayLesson(paper) {
+  // Match a task in each paper to its question-type lesson.
+  const types=[0,2,1,0,1,3,1,3,0,1,3,1,2,4,3];
+  return essayVideos[types[dailyPaperIds.indexOf(paper?.id)]??0];
+}
 const dailySchedule = [
   ["news","09:30–09:40","时政精读","前 7 分钟按页码精读，选一条重点政策。后 3 分钟合上讲义，写出政策对象、措施和关键词，再核对。"],
-  ["recall","09:40–09:50","记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
-  ["video","09:50–10:20","马克课程","跟着视频学 30 分钟，记下一个易混概念。"],
-  ["video-review","10:20–10:30","马克复盘","关闭视频，先回忆，再核对讲义。","video-review"],
-  ["lesson","10:30–11:00","行测专项视频","看例题时先暂停，独立判断第一步。"],
+  ["lesson","09:40–10:10","行测专项视频","暂停一道例题，先想第一步，再听讲解。"],
+  ["lesson-review","10:10–10:20","行测跟课复盘","关掉视频，复述识别线索和解题步骤，用刚才的例题验证。","lesson-review"],
+  ["practice","10:20–11:00","行测跟课练","前 30 分钟独立做同考点题，后 10 分钟核对并记录错因。","practice"],
   ["","11:00–13:00","午饭、午休",""],
   ["essay","13:00–15:30","整套申论","纸笔限时 150 分钟，完成大作文后扫描交卷。","essay"],
-  ["essay-review","15:30–16:00","申论复盘","对照评分找出失分最多的一题，圈出漏点。","essay-review"],
+  ["essay-video","15:30–15:45","申论视频解析","交卷后，选最没把握的一题，按题型看对应讲解，记录老师如何找点和组织答案。"],
+  ["essay-review","15:45–16:00","申论复盘","对照自己的原答、视频方法和材料，找出一处失分原因。","essay-review"],
   ["","16:00–17:00","晚饭、休息",""],
-  ["practice","17:00–18:00","行测跟课练","先在纸上答题，核对解析后标记错因。","practice"],
+  ["video","17:00–17:30","马克课程","跟着视频学 30 分钟，记下一个易混概念。"],
+  ["video-review","17:30–17:40","马克复盘","关闭视频，先回忆，再核对讲义。","video-review"],
+  ["recall","17:40–18:00","记忆巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
   ["interview","18:00–18:25","面试一题","3 分钟列提纲，12 分钟手写，3 分钟口述，7 分钟复盘。","interview"],
   ["","18:25–18:35","短暂休息",""],
   ["errors","18:35–19:15","行测错题复盘","遮住解析重做，先说出判断依据，再检查耗时。","errors"],
@@ -406,10 +416,8 @@ const dailySchedule = [
 ];
 
 function scheduleForDay(day) {
-  if (day!==0) return dailySchedule;
-  const news=dailySchedule.find(([key])=>key==="news");
-  return dailySchedule.filter(([,time])=>time.slice(0,5)>="13:00").flatMap(row=>
-    row[0]==="errors"?[[news[0],"18:35–18:45",...news.slice(2)],[row[0],"18:45–19:15",...row.slice(2)]]:[row]);
+  return day!==0?dailySchedule:dailySchedule.map(row=>row[0]==="recall"?
+    ["recall",row[1],row[2],"闭卷复述今天的行测方法和马克课程概念，再做巩固题。","recall"]:row);
 }
 
 const newsLessons=[
@@ -529,7 +537,7 @@ function planCourse(date,studyDay) {
 }
 
 function planSession(day) {
-  const studyDay=Math.max(0,day-1);
+  const studyDay=day;
   const topic=planTopics[studyDay%planTopics.length];
   return {studyDay,topic};
 }
@@ -576,7 +584,7 @@ function planSpecialty(day,review=false) {
 }
 
 function studyClock(day,key,minutes) {
-  const storage="xiang-clock-"+day+"-"+key;
+  const storage="xiang-clock-"+recordDay(day)+"-"+key;
   let end=read(storage,0);
   if (!end) {
     end=Date.now()+minutes*60000;
@@ -624,13 +632,13 @@ function planPractice(day,review=false) {
 }
 
 const studyLabels={
-  recall:"开始巩固",errors:"重做错题",memory:"开始闭卷检测",
+  "lesson-review":"复盘后开始练习",recall:"开始巩固",errors:"重做错题",memory:"开始闭卷检测",
   "video-review":"开始课程自测","essay-review":"开始引导复盘",rewrite:"开始改写"
 };
 const errorReasons=["待确认错因","审题遗漏","知识点不熟","找错数据","公式用错","计算失误","选项混淆","用时过长"];
 
 function studyLink(key,day) {
-  const score=read(syncGroups.study,{})[day+"-"+key];
+  const score=read(syncGroups.study,{})[recordDay(day)+"-"+key];
   return '<a class="button primary" href="#study/'+key+'/'+day+'">'+studyLabels[key]+'</a>'+
     (score?'<p>'+html(score)+'</p>':"");
 }
@@ -650,7 +658,7 @@ function recordError(input) {
   const key=input.dataset.errorReason;
   const errors=read(syncGroups.mistake,{});
   const split=key.lastIndexOf("-");
-  if (input.value) errors[key]={paper:key.slice(0,split),number:Number(key.slice(split+1)),reason:input.value,stage:0,due:planDay(planDate())};
+  if (input.value) errors[key]={paper:key.slice(0,split),number:Number(key.slice(split+1)),reason:input.value,stage:0,due:recordDay(planDay(planDate()))};
   else delete errors[key];
   try {
     localStorage.setItem(syncGroups.mistake,JSON.stringify(errors));
@@ -669,7 +677,7 @@ function reviewSets(day,mode) {
   }
   const errors=Object.values(read(syncGroups.mistake,{})).sort((a,b)=>a.due-b.due);
   for (const item of errors) {
-    if (item.due<=day||(mode==="memory"&&item.last===day)) add(item.paper,item.number);
+    if (item.due<=recordDay(day)||(mode==="memory"&&item.last===recordDay(day))) add(item.paper,item.number);
   }
   if (!picked.size||mode==="memory") {
     for (const set of planSpecialty(mode==="recall"?Math.max(0,day-1):day)) {
@@ -690,11 +698,11 @@ function reviewSets(day,mode) {
 function studyView(key,rawDay) {
   const day=planDay(planDate());
   const back=link("← 每日计划","plan","","back-link");
-  if (!Object.hasOwn(studyLabels,key)||String(day)!==rawDay) return back+"<p>请从今天的计划打开任务。</p>";
-  const row=dailySchedule.find(task=>task[0]===key);
+  if (planDate()<startLabel||!Object.hasOwn(studyLabels,key)||String(day)!==rawDay) return back+"<p>请从今天的计划打开任务。</p>";
+  const row=scheduleForDay(day).find(task=>task[0]===key);
   const intro=back+heading(row[2],row[3]);
   const submission='<div class="actions"><button class="button primary" data-study-submit="'+key+'" data-day="'+day+'">'+
-    (key==="memory"?"交卷并核对":"完成并返回计划")+'</button><span role="status" data-study-feedback></span></div>';
+    (key==="memory"?"交卷并核对":key==="lesson-review"?"完成复盘，开始同考点练习":"完成并返回计划")+'</button><span role="status" data-study-feedback></span></div>';
   if (["memory","errors","recall"].includes(key)) {
     const sets=reviewSets(day,key);
     if (!sets.length) return intro+"<p>暂无可用题目，请检查试卷回收站。</p>";
@@ -719,10 +727,12 @@ function studyView(key,rawDay) {
     [/法律|刑法/,"写出一个适用条件，改动一个事实，结论还成立吗？"],
     [/历史|人文|文学/,"写出三组人物、年代与事件或作品的对应关系。"]
   ].find(([pattern])=>pattern.test(lesson?.title))?.[1];
-  const goal=read(syncGroups.study,{})[day+"-goal"];
+  const goal=read(syncGroups.study,{})[recordDay(day)+"-goal"];
+  const topic=planSession(day).topic;
   const prompts={
+    "lesson-review":["不看笔记，说出「"+topic[0]+"」的识别线索。","复做视频例题，先独立写下第一步，再核对提示。"+topicSteps[planTopics.indexOf(topic)],"说出一个容易误选的选项和排除依据，再开始同考点练习。"],
     "video-review":[focus||"用一句话解释本节最重要的概念。","写两个容易混淆的说法，圈出决定对错的关键词。","举一个新例子，说明为什么符合这个概念，再回到视频核对。"],
-    "essay-review":["读题并圈出作答对象、身份、文种与字数要求。","看评分反馈，把漏掉的一条要点定位到材料原句。","在纸上记下题号和主要错因，给晚上留一个明确的改写目标。"],
+    "essay-review":["合上视频，写下老师找要点的顺序，对照原答标出不同之处。","看评分反馈，把漏掉的一条要点定位到材料原句。","在纸上记下题号和主要错因，给晚上留一个明确的改写目标。"],
     rewrite:["遮住范文，按下午圈出的要求重新写一题或一段。","逐条比对材料，检查遗漏的主体、动作和结果是否补齐。","大声读一遍，删去空话，核对字数并标出改进的一句。"]
   };
   const attempt=attempts.filter(a=>a.section==="essay"&&a.paper.id===todayAssignment()?.id&&a.submittedAt!==null).sort((a,b)=>b.submittedAt-a.submittedAt)[0];
@@ -734,7 +744,7 @@ function studyView(key,rawDay) {
         (attempt?link("查看首次评分","result",attempt.id):link("返回计划开始申论","plan")))+'</article>';
   }
   return intro+'<article class="paper-sheet readable-sheet">'+
-    (key==="video-review"?(lesson?courseLink("BV1hM4m1U7rA",page,lesson.title):"马克课程"):
+    (key==="lesson-review"?courseLink(topic[1],topic[2],topic[0]):key==="video-review"?(lesson?courseLink("BV1hM4m1U7rA",page,lesson.title):"马克课程"):
       (attempt?link("查看本卷评分与建议","result",attempt.id):link("查看考试记录","history")))+
     prompts[key].map((prompt,i)=>'<label class="study-step"><input type="checkbox" data-step> '+(i+1)+'. '+prompt+'</label>').join("")+
     (key==="essay-review"?'<label class="study-step">晚间改写目标<input data-study-goal maxlength="120" placeholder="例如第 2 题，补上监督主体和整改期限" value="'+html(goal)+'"></label>':"")+
@@ -744,7 +754,7 @@ function studyView(key,rawDay) {
 
 function submitStudy(button) {
   const day=planDay(planDate());
-  if (String(day)!==button.dataset.day) return go("plan");
+  if (planDate()<startLabel||String(day)!==button.dataset.day) return go("plan");
   const key=button.dataset.studySubmit;
   const answers=[...app.querySelectorAll("[data-memory-answer],[data-retry]")];
   const feedback=app.querySelector("[data-study-feedback]");
@@ -764,11 +774,11 @@ function submitStudy(button) {
     if (right) correct++;
     const item=errors[id];
     if (!right) {
-      errors[id]={paper,number,reason:item?.reason||"待确认错因",due:day+1,stage:1,last:day};
-    } else if (item&&item.due<=day&&item.last!==day) {
+      errors[id]={paper,number,reason:item?.reason||"待确认错因",due:recordDay(day)+1,stage:1,last:recordDay(day)};
+    } else if (item&&item.due<=recordDay(day)&&item.last!==recordDay(day)) {
       const intervals=[1,2,4,7,15];
-      item.last=day;
-      item.due=day+(intervals[item.stage]??30);
+      item.last=recordDay(day);
+      item.due=recordDay(day)+(intervals[item.stage]??30);
       item.stage++;
     }
   }
@@ -777,11 +787,12 @@ function submitStudy(button) {
     if (answers.length) localStorage.setItem(syncGroups.mistake,JSON.stringify(errors));
     const results=read(syncGroups.study,{});
     const goal=app.querySelector("[data-study-goal]")?.value.trim();
-    if (goal) results[day+"-goal"]=goal;
-    results[day+"-"+key]=result;
+    if (goal) results[recordDay(day)+"-goal"]=goal;
+    results[recordDay(day)+"-"+key]=result;
     localStorage.setItem(syncGroups.study,JSON.stringify(results));
     savePlanTask(planDate(),key,true);
   } catch { return flash("保存失败，请检查本机存储。"); }
+  if (key==="lesson-review") return go("practice",String(day));
   if (key!=="memory") return go("plan");
   for (const field of answers) {
     field.disabled=true;
@@ -820,6 +831,8 @@ function updatePlanSlot() {
     const left=Math.max(0,Math.ceil((Number(countdown.dataset.studyClock)-Date.now())/1000));
     countdown.textContent=left?"剩余 "+Math.floor(left/60)+" 分 "+left%60+" 秒":"时间到，请核对答案";
   }
+  const preview=app.querySelector("[data-preview-date]");
+  if (preview&&preview.dataset.previewDate!==planDate()) return render();
   if (!panel) return;
   const now=planTime();
   const plan=panel.closest("[data-plan-date]");
@@ -943,6 +956,7 @@ const interviewFocus=[
 ];
 
 function roadmap(rawDay) {
+  const preview=planDate()<startLabel;
   const today=planDay(planDate());
   const weeks=Math.max(weeklyGoals.length,Math.ceil((today+1)/7));
   const requested=Number(rawDay);
@@ -965,8 +979,8 @@ function roadmap(rawDay) {
     const tasks=scheduleForDay(d).filter(([key])=>key);
     const count=tasks.filter(([key])=>progress[date(d).replaceAll("/","-")+"-"+key]).length;
     const weekday="日一二三四五六"[new Date(planStart+d*86400000).getUTCDay()];
-    return nav(d,(d===today?"今天 · ":"")+short(d)+" 周"+weekday+
-      (d<=today?" · "+count+"/"+tasks.length:"")+"<small>"+html(planSession(d).topic[0])+"</small>",d===day);
+    return nav(d,(d===today?(preview?"首日 · ":"今天 · "):"")+short(d)+" 周"+weekday+
+      (!preview&&d<=today?" · "+count+"/"+tasks.length:"")+"<small>"+html(planSession(d).topic[0])+"</small>",d===day);
   }).join("");
   const {topic,studyDay}=planSession(day);
   const page=markPage(date(day),studyDay);
@@ -974,11 +988,11 @@ function roadmap(rawDay) {
   const offset=read(planCourseKey,{}).date===date(day)?0:studyDay%2*1800;
   const paper=todayAssignment(day);
   const interview=assignedInterview(day);
-  const [type,part]=essayVideos[day%essayVideos.length];
+  const [type,part]=essayLesson(paper);
   const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
   const [,newsTime,newsTitle,newsTask]=scheduleForDay(day).find(([key])=>key==="news");
   const news=branch(newsTime+" · "+newsTitle,"<p>"+newsTask+"</p>"+newsSources(day));
-  const mark=day&&lesson?branch("马克 · 公基常识",planCourseLinks([lesson],offset)+
+  const mark=lesson?branch("马克 · 公基常识",planCourseLinks([lesson],offset)+
     '<p>闭卷解释核心概念，举一个例子，再核对易混点。</p>'):"";
   const checkpoint=[
     "做完后合上解析，写出判断的第一步。",
@@ -987,26 +1001,29 @@ function roadmap(rawDay) {
     "复测一道旧错题，确认能独立做对并说清排除依据。"
   ][phase];
   const objective=branch("行测 · "+html(topic[0]),courseLink(topic[1],topic[2],topic[0])+
-    '<p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
+    '<p>09:40 看课 → 10:10 闭卷复盘 → 10:20 同考点练习。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
   const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.match(/省市卷|县乡卷|行政执法卷|市直/)?.[0]||"整卷"):"暂无可用卷"),
     (paper?'<p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)])+'</p>':"")+
-    courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，晚上改写并比较两次得分。</p>');
+    '<p>13:00 写整卷 → 15:30 看题型讲解 → 15:45 复盘。</p>'+courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，晚上改写并比较两次得分。</p>');
   const oral=branch("面试 · "+(interview?setLabel(interview.paper)+" 第 "+interview.question+" 题":"暂无可用题"),
     interview?'<p>'+html(interviewFocus[dailyPaperIds.indexOf(interview.paper.id)-9]?.[interview.question-1]||"结构化面试")+'</p><p>手写提纲，口述 3 分钟，补充一个可执行的细节。</p>':"");
   return '<section class="roadmap"><header class="plan-heading"><h1>长期计划</h1>'+
-    link("定位今天","roadmap",String(today),"button secondary")+'</header>'+
+    link(preview?"定位首日":"定位今天","roadmap",String(today),"button secondary")+'</header>'+
     '<p class="muted">'+date(0)+' — '+date(weeks*7-1)+' · 备考周期暂排，笔试日期以官方公告为准。</p>'+
     '<div class="map-root">2027 湖南省考</div><div class="map-phases">'+phases+'</div>'+
     '<div class="map-weeks">'+weekLinks+'</div><div class="map-goal"><strong>第 '+(week+1)+' 周 · '+
     (weeklyGoals[week]||"依据错题回练薄弱模块")+'</strong><p>'+studyPhases[phase][2]+'</p></div>'+
     '<div class="map-body"><div class="map-days">'+days+'</div><article><h2>'+date(day)+' · 学习重点</h2>'+
-    (day===today?link("进入今日计划","plan"):"")+'<div class="map-branches">'+news+mark+objective+essay+oral+
+    (day===today?link(preview?"预览首日计划":"进入今日计划","plan"):"")+'<div class="map-branches">'+news+objective+essay+mark+oral+
     branch("记忆与复习","<p>重做到期错题，晚间闭卷检测 10 题。把仍然出错的题记下错因。</p>")+
     '</div></article></div></section>';
 }
 
 function dailyPlan() {
   const date=planDate();
+  if (date<startLabel) return '<section class="daily-plan" data-preview-date="'+date+'"><h1>首日计划预览</h1><p>'+startLabel+' · 09:30 开始，届时按当天日期记录进度。</p>'+
+    link("查看首日学习重点","roadmap","0")+'<ol class="plan-list">'+scheduleForDay(0).map(([,time,title,desc])=>
+    '<li class="plan-item"><span class="plan-time">'+time+'</span><div class="plan-task"><strong>'+title+'</strong><p>'+desc+'</p></div></li>').join("")+'</ol></section>';
   const done=readDailyProgress(date);
   const day=planDay(date);
   const {studyDay,topic}=planSession(day);
@@ -1014,7 +1031,7 @@ function dailyPlan() {
   const tasks=schedule.filter(([key])=>key);
   const paper=todayAssignment();
   const interview=assignedInterview(day);
-  const [essayTopic,essayPage]=essayVideos[day%essayVideos.length];
+  const [essayTopic,essayPage]=essayLesson(paper);
   const essayAttempt=paper&&attempts.filter(a=>a.paper.id===paper.id&&a.section==="essay"&&a.submittedAt!==null)
     .sort((a,b)=>b.submittedAt-a.submittedAt)[0];
   const count=tasks.filter(([key])=>done.has(key)).length;
@@ -1040,11 +1057,9 @@ function dailyPlan() {
       (description?'<p>'+description+'</p>':'')+
       (key==="news"?newsSources(day):"")+
       (key==="video"?planCourse(date,studyDay):"")+
-      (["lesson","practice"].includes(key)?'<p>'+courseLink(topic[1],topic[2],topic[0]+" · 视频")+'</p>':"")+
-      (key==="essay-review"?'<p>'+courseLink("BV1YM4y137h3",essayPage,"小马哥申论专项 · "+essayTopic)+
-        ' '+courseLink("BV1NE41117dp",58,"申论刷题 · 湖南县乡卷")+
-        ' '+courseLink("BV1NE41117dp",67,"申论刷题 · 湖南行政执法卷")+
-        ' <a href="https://www.wenchaoedu.com/course/190" target="_blank" rel="noopener noreferrer">文超教育申论刷题课目录</a></p>':"")+
+      (key==="lesson"?'<p>'+courseLink(topic[1],topic[2],topic[0]+" · 视频")+'</p>':"")+
+      (key==="essay-video"?'<p>题型讲解 · '+courseLink("BV1YM4y137h3",essayPage,essayTopic)+
+        '</p><details><summary>按失分题型选课</summary>'+essayVideos.map(([name,p])=>courseLink("BV1YM4y137h3",p,name)).join(" · ")+'</details>':"")+
       (target?'<div class="plan-actions">'+planExamAction(target,paper,interview,day)+' '+
         (key==="essay-review"&&essayAttempt?link("查看本卷申论成绩","result",essayAttempt.id):"")+'</div>':'')+
       '</div></li>').join("")+'</ol></section>';
