@@ -391,6 +391,15 @@ textarea,input:not([type]),input:is([type=text],[type=search],[type=number],[typ
 .plan-shortcut .button {min-height:44px}
 .plan-current {display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .8rem;margin:1rem 0;padding:.8rem 1rem;background:var(--mint);border-radius:10px;color:var(--green)}
 .plan-current a {color:inherit;text-underline-offset:.2em}
+.plan-current small {flex-basis:100%}
+.plan-current time,.study-clock {font-variant-numeric:tabular-nums;font-weight:700;color:var(--green)}
+.study-clock {display:block;position:sticky;top:0;background:var(--mint);padding:.7rem 1rem;z-index:3}
+.study-choice,.study-step {display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.8rem 0;color:var(--green);font:1rem/1.6 system-ui}
+.study-step {display:block;border-bottom:1px solid var(--line);cursor:pointer}
+.study-step input {width:1.2rem;height:1.2rem;accent-color:var(--green);vertical-align:middle}
+.study-choice select {font:inherit;min-height:44px;padding:.25rem .6rem;border:1px solid var(--line);border-radius:.5rem;background:white}
+.plan-item:has([data-plan-task]:checked) .plan-time {color:var(--soft)}
+.plan-item:has([data-plan-task]:checked) label strong::after {content:" · 已完成";font-size:.83rem;color:var(--green)}
 .plan-list-heading {margin:0 0 .55rem;font-size:1.2rem}
 .plan-item {scroll-margin-block-start:1rem}
 .plan-item[data-current] {background:var(--mint);box-shadow:inset .25rem 0 var(--green)}
