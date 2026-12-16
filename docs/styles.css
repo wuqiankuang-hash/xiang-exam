@@ -308,6 +308,11 @@ dialog::backdrop { background:#102b20a6 }
 .printed-review-detail {margin-top:9px;border-inline-start:3px solid #b8cdeb;padding-inline-start:clamp(7px,1.6vw,16px);}
 .printed-review-detail h3 {display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:0 0 7px;color:#244f88;font:700 1.02rem var(--ui);}
 .printed-review-detail .review-answer {padding:3px 7px;border-radius:4px;font-size:.86rem;}
+.news-quiz-stem {margin:6px 0 10px;font:500 1.02rem/1.7 var(--ui);color:var(--ink);}
+.news-quiz-options {list-style:none;margin:0 0 12px;padding:0;display:grid;gap:7px;}
+.news-quiz-options li {padding:8px 11px;border:1px solid #d9dfd9;border-radius:6px;background:#fafbf9;font:.98rem/1.6 var(--ui);color:#1f2823;}
+.news-opt-key {font-weight:700;color:var(--green);margin-right:4px;}
+.news-quiz-explain {margin:6px 0 10px;font:.95rem/1.65 var(--ui);color:#2a342f;}
 .review-source {padding:0 4px;margin:0 0 8px;background:#f4f7f9;}
 .review-source summary {min-height:42px;padding:9px 5px;color:#244f88;cursor:pointer;font:650 .92rem/1.4 var(--ui);}
 .quick-reasoning {padding:10px 12px;margin:0 0 10px;background:#f6f2fb;border-radius:4px;font:1rem/1.65 var(--ui);}
