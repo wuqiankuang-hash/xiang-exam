@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 74;
+const appVersion = 75;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -2684,7 +2684,27 @@ app.addEventListener("change",async event=>{
   }
 });
 document.querySelector(".skip-link").addEventListener("click",event=>{event.preventDefault();app.focus();});
-window.addEventListener("hashchange",()=>render(true));
+function handleRouteChange() {
+  const {screen,id}=route();
+  const map=app.querySelector(".roadmap");
+  if (screen!=="roadmap"||!map) return render(true);
+  const days=[...map.querySelectorAll(".map-days a")];
+  const selected=days.find(day=>day.getAttribute("href")===url("roadmap",id));
+  if (!selected) return render(false);
+
+  // Keep the same week and its focused date in place while replacing the lesson.
+  const template=document.createElement("template");
+  template.innerHTML=roadmap(id);
+  const article=map.querySelector(".map-body article");
+  const next=template.content.querySelector(".map-body article");
+  next.setAttribute("aria-live","polite");
+  for (const day of days) {
+    if (day===selected) day.setAttribute("aria-current","step");
+    else day.removeAttribute("aria-current");
+  }
+  article.replaceWith(next);
+}
+window.addEventListener("hashchange",handleRouteChange);
 window.addEventListener("online",()=>{
   tried.clear();
   attempts.forEach(a=>offerGrade(a));
