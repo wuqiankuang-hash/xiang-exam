@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 69;
+const appVersion = 70;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -558,6 +558,7 @@ function dailyPlan() {
   const day=planDay(date);
   const {weekday,studyDay,topic}=planSession(day);
   const schedule=dailySchedule.flatMap(row=>{
+    if (date==="2026/12/16"&&row[1].slice(0,5)<"13:00") return [];
     if (weekday===5 && row[0]==="video") return [["mock","09:30–11:30","行测整卷计时","完成全卷，交卷后查看解析。","objective"]];
     if (weekday===5 && row[0]==="video-review") return [];
     if (!row[0]&&row[2]==="午饭"&&weekday!==0) {
