@@ -313,6 +313,17 @@ dialog::backdrop { background:#102b20a6 }
 .news-quiz-options li {padding:8px 11px;border:1px solid #d9dfd9;border-radius:6px;background:#fafbf9;font:.98rem/1.6 var(--ui);color:#1f2823;}
 .news-opt-key {font-weight:700;color:var(--green);margin-right:4px;}
 .news-quiz-explain {margin:6px 0 10px;font:.95rem/1.65 var(--ui);color:#2a342f;}
+.bank-page {max-width:60rem;margin:0 auto;}
+.bank-cats,.bank-subs,.bank-toolbar,.bank-pager {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0;}
+.bank-tab,.bank-sub,.bank-mode {min-height:40px;padding:7px 13px;border:1px solid #c4d2c9;border-radius:999px;background:#fff;color:var(--ink);font:600 .92rem/1.3 var(--ui);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:5px;}
+.bank-tab[aria-pressed="true"],.bank-mode[aria-pressed="true"] {background:var(--green);border-color:var(--green);color:#fff;}
+.bank-sub {border-radius:8px;font-weight:550;font-size:.88rem;padding:6px 11px;background:#f7faf8;}
+.bank-sub[aria-pressed="true"] {background:#e1efe7;border-color:var(--green);color:var(--green);font-weight:700;}
+.bank-tab small,.bank-sub small {opacity:.78;font-weight:500;}
+.bank-toolbar {justify-content:space-between;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;}
+.bank-modes {display:flex;gap:6px;flex-wrap:wrap;}
+.bank-meta {margin:0;color:var(--soft);font:.92rem/1.4 var(--ui);}
+.bank-pager {justify-content:center;margin:18px 0 28px;}
 .review-source {padding:0 4px;margin:0 0 8px;background:#f4f7f9;}
 .review-source summary {min-height:42px;padding:9px 5px;color:#244f88;cursor:pointer;font:650 .92rem/1.4 var(--ui);}
 .quick-reasoning {padding:10px 12px;margin:0 0 10px;background:#f6f2fb;border-radius:4px;font:1rem/1.65 var(--ui);}
