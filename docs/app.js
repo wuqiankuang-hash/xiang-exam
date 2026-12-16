@@ -328,7 +328,48 @@ const url = (screen,id="") => "#"+screen+(id?"/"+encodeURIComponent(id):"");
 const go = (screen,id) => { location.hash=url(screen,id); };
 function route() {
   const [screen,id] = location.hash.slice(1).split("/");
-  return { screen:["hall","recycle","paper","exam","result","history","interview"].includes(screen)?screen:"hall",id };
+  return { screen:["plan","hall","recycle","paper","exam","result","history","interview"].includes(screen)?screen:"plan",id };
+}
+const planStorage = "xiang-exam-daily-plan";
+const planDate = () => new Intl.DateTimeFormat("zh-CN", {
+  timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit"
+}).format();
+const dailySchedule = [
+  ["video","09:30–10:35","马克课程","先用 5 分钟回忆昨天的考点，再看两节课。每节按 30 分钟安排。"],
+  ["video-review","10:35–11:00","课程复盘","合上讲义，写出 3 个考点和 1 个易混点，再翻讲义核对。"],
+  ["","11:00–13:00","午饭",""],
+  ["essay","13:00–15:30","整套申论","限时阅读全部材料，纸笔完成全卷，包括大作文。", "history"],
+  ["essay-review","15:30–16:00","申论复盘与订正","按评分要点找漏点、审题偏差和表述问题。选失分最多的一小题或一段，当场改写。", "history"],
+  ["","16:00–17:15","晚饭",""],
+  ["practice","17:15–18:00","行测专项","用 30 分钟限时做一个薄弱模块，再用 15 分钟对照解析，找出耗时的步骤。", "hall"],
+  ["interview","18:00–18:30","面试一题","3 分钟列提纲，15 分钟手写，3 分钟口述，9 分钟复盘并修改最弱的一点。", "history"],
+  ["objective","18:30–19:30","行测混合刷题","40 分钟限时做题，20 分钟回看错题，标出审题、方法选择或计算上的失误。", "hall"],
+  ["exercise","19:30–20:30","运动",""],
+  ["objective-review","20:30–21:15","行测错题重做","选两道最耗时的题，遮住解析重做。用本题数字写出第一步、排除依据和最短解法。", "history"],
+  ["wrap-up","21:15–21:30","当日复盘","回想一道行测错题，写下下次遇见这类题时要先看什么。"],
+  ["","21:30–22:00","回家",""]
+];
+
+function readDailyProgress(date) {
+  try {
+    const saved=JSON.parse(localStorage.getItem(planStorage));
+    if (saved?.date===date && Array.isArray(saved.completed)) return new Set(saved.completed);
+  } catch {}
+  return new Set();
+}
+
+function dailyPlan() {
+  const date=planDate();
+  const done=readDailyProgress(date);
+  const tasks=dailySchedule.filter(([key])=>key);
+  return '<section class="daily-plan" data-plan-date="'+html(date)+'"><header class="plan-heading"><h1>每日计划</h1>'+
+    '<div><span>'+html(date)+'</span> <span data-plan-progress role="status">已完成 '+tasks.filter(([key])=>done.has(key)).length+' / '+tasks.length+' 项</span></div></header>'+
+    '<ol class="plan-list">'+dailySchedule.map(([key,time,title,description,target])=>
+      '<li class="plan-item"><span class="plan-time">'+time+'</span><div class="plan-task">'+
+      (key?'<label><input type="checkbox" data-plan-task="'+key+'"'+(done.has(key)?' checked':'')+'> <strong>'+title+'</strong></label>':'<strong>'+title+'</strong>')+
+      (description?'<p>'+description+'</p>':'')+
+      (target?'<a href="#'+target+'">'+(target==="hall"?"打开试卷大厅":"打开考试记录")+'</a>':'')+
+      '</div></li>').join("")+'</ol></section>';
 }
 const findAttempt = id => attempts.find(item=>item.id===id);
 const findPaper = id => catalog.find(p=>p.id===id)||selectedPapers.find(p=>p.id===id)||
@@ -895,7 +936,7 @@ async function render(focus=false) {
   const {screen,id}=route();
   if (screen==="paper") return selectPaper(id,true);
   for (const item of document.querySelectorAll("[data-nav]")) {
-    if (item.dataset.nav===(["result","history","interview"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
+    if (item.dataset.nav===(screen==="plan"?"plan":["result","history","interview"].includes(screen)?"history":"hall")) item.setAttribute("aria-current","page");
     else item.removeAttribute("aria-current");
   }
   let view, presentedBank;
@@ -918,7 +959,8 @@ async function render(focus=false) {
       app.innerHTML='<p class="empty" role="status">正在打开面试题本…</p>';
       const questions=window.XiangInterviews?.[id]??(await getPack(paper,true)).interview;
       view=interviewView(paper,questions);
-    } else if (screen==="history") view=historyView();
+    } else if (screen==="plan") view=dailyPlan();
+    else if (screen==="history") view=historyView();
     else if (screen==="recycle") view=recycleView();
     else view=hall();
   } catch (error) {
@@ -1786,6 +1828,25 @@ app.addEventListener("input",event=>{
 });
 app.addEventListener("change",async event=>{
   const file=event.target;
+  if (file.matches("[data-plan-task]")) {
+    const date=planDate();
+    if (file.closest("[data-plan-date]").dataset.planDate!==date) {
+      await render();
+      return flash("已进入新一天，请重新勾选今天的任务。");
+    }
+    const done=readDailyProgress(date);
+    if (file.checked) done.add(file.dataset.planTask);
+    else done.delete(file.dataset.planTask);
+    try {
+      localStorage.setItem(planStorage,JSON.stringify({date,completed:[...done]}));
+    } catch {
+      file.checked=!file.checked;
+      return flash("无法在当前浏览器保存计划进度。");
+    }
+    const tasks=dailySchedule.filter(([key])=>key);
+    app.querySelector("[data-plan-progress]").textContent="已完成 "+tasks.filter(([key])=>done.has(key)).length+" / "+tasks.length+" 项";
+    return;
+  }
   if (file.id==="backup-file") return restore(file);
   if (file.hasAttribute("data-use-transcription")) {
     const a=currentAttempt();
