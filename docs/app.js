@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 78;
+const appVersion = 79;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -432,7 +432,7 @@ function newsSources(day) {
 }
 
 function openNews(day) {
-  const {month,first,last,pages}=newsLessons[day%newsLessons.length];
+  const {month,first}=newsLessons[day%newsLessons.length];
   const file="./news/2026-"+month+".pdf";
   const box=document.createElement("dialog");
   box.className="news-reader";
@@ -441,20 +441,14 @@ function openNews(day) {
   const close=box.querySelector("button");
   const body=box.querySelector(".news-body");
   const title=box.querySelector("strong");
-  title.textContent=month+" 月时政 · 第 "+first+" / "+pages+" 页";
-  const foot=document.createElement("a");
-  foot.href=file+"#page="+first;
-  foot.target="_blank";
-  foot.rel="noopener";
-  foot.textContent="本次第 "+first+"–"+last+" 页 · 打开 PDF 原文";
-  box.append(foot);
+  title.textContent="2026 年 "+month+" 月时政 · 上下滑动阅读";
   close.onclick=()=>box.close();
   box.onclose=()=>box.remove();
   document.body.append(box);
   box.showModal();
-  import("./news-reader.mjs?v=78").then(reader=>{
-    if (box.open) return reader.read(box,body,title,file,month,first);
-  }).catch(()=>{body.textContent="加载失败，请点击下方链接打开 PDF 原文。";});
+  import("./news-reader.mjs?v=79").then(reader=>{
+    if (box.open) return reader.read(box,body,file,first);
+  }).catch(()=>{body.textContent="加载失败，请关闭后重试。";});
 }
 
 function readDailyProgress(date) {

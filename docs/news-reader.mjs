@@ -1,7 +1,7 @@
 import {getDocument,GlobalWorkerOptions} from "./vendor/pdfjs-6.5.438/pdf.min.mjs";
 GlobalWorkerOptions.workerSrc=new URL("./vendor/pdfjs-6.5.438/pdf.worker.min.mjs",import.meta.url).href;
 
-export async function read(box,body,title,file,month,first) {
+export async function read(box,body,file,first) {
   const task=getDocument({url:file,disableRange:true,isEvalSupported:false,useWasm:false});
   const active=new Map();
   let observer;
@@ -31,7 +31,7 @@ export async function read(box,body,title,file,month,first) {
     el.className="news-page";
     el.style.aspectRatio=width+" / "+height;
     el.dataset.page=n;
-    el.textContent="第 "+n+" 页";
+
     sheets.push(el);
   }
   async function draw(el) {
@@ -49,17 +49,12 @@ export async function read(box,body,title,file,month,first) {
       await job.render.promise;
       if (active.get(el)===job) el.append(canvas);
     } catch {
-      if (active.get(el)===job) el.textContent="本页加载失败，请打开下方 PDF 原文。";
+      if (active.get(el)===job) el.textContent="内容加载失败，请关闭后重试。";
     }
   }
   if (!box.open) return;
   body.replaceChildren(...sheets);
   body.scrollTop=sheets[first-1].getBoundingClientRect().top-body.getBoundingClientRect().top;
-  body.onscroll=()=>{
-    const y=body.getBoundingClientRect().top+body.clientHeight*0.25;
-    const current=sheets.find(el=>el.getBoundingClientRect().bottom>y);
-    if (current) title.textContent=month+" 月时政 · 第 "+current.dataset.page+" / "+pdf.numPages+" 页";
-  };
   observer=new IntersectionObserver(entries=>{
     for (const entry of entries) {
       if (!entry.isIntersecting) release(entry.target);
