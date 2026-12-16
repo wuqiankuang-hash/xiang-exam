@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 97;
+const appVersion = 99;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -36,7 +36,7 @@ const activeRequests = new Map();
 const openingPapers = new Map();
 let attempts = read(attemptsKey, []);
 let published = read(catalogKey, []);
-let catalog;
+let catalog,essayByNumber;
 let revision = 0;
 let busy = false;
 let updateReady = false;
@@ -193,6 +193,7 @@ function privatePapers() {
 }
 function mergeCatalog() {
   catalog=published;
+  essayByNumber=new Map(catalog.filter(p=>p.essayOnly&&p.setNumber>=16).map(p=>[p.setNumber,p]));
 }
 mergeCatalog();
 
@@ -319,7 +320,7 @@ async function updateCatalog() {
   }
 }
 function refreshCatalogView(changed) {
-  if (changed && ["plan","hall","recycle","history","result"].includes(route().screen)) return render();
+  if (changed && ["plan","roadmap","hall","recycle","history","result"].includes(route().screen)) return render();
 }
 async function examLayout(attempt, bank) {
   if (examLayouts.has(bank)) return examLayouts.get(bank);
@@ -396,9 +397,7 @@ const gongjiTopics = [
 ];
 const essayVideos = [["归纳概括",3],["综合分析",6],["提出对策",9],["应用文",12],["大作文",16]];
 function essayLesson(paper) {
-  // Match a task in each paper to its question-type lesson.
-  const types=[0,2,1,0,1,3,1,3,0,1,3,1,2,4,3];
-  return essayVideos[types[dailyPaperIds.indexOf(paper?.id)]??0];
+  return essayVideos[paper?.lesson]||essayVideos[0];
 }
 function essaySegment(day) {
   const paper=todayAssignment(day);
@@ -414,13 +413,13 @@ function essaySegment(day) {
   return {type,page,offset,end,totalSec,minutes:Math.max(1,Math.ceil((end-offset)/60))};
 }
 const dailySchedule = [
-  ["news",0,"时政视频与原文","每 5 天一次，按本节视频时长观看并对照对应月份时政原文，梳理重点政策与关键词。"],
-  ["lesson",0,"学 · 行测专项视频","按本集视频时长学习，暂停一道例题先想第一步，再听讲解。"],
-  ["objective",40,"记忆检测","合上笔记与讲义，纸笔独立完成本课专项检测，交卷后自动核对并生成错题。","objective"],
-  ["errors",40,"复盘 · 本课错题","逐题重做刚才记忆检测中的错题，对照解析在纸上标明错因。","errors"],
+  ["news",0,"时政视频与原文","每 5 天一次，包含视频观看与对照月报原文记笔记时间，梳理重点政策与关键词。"],
+  ["lesson",0,"学 · 行测专项视频","包含视频学习与暂停推导记笔记时间，总结题型特征与解题步骤。"],
+  ["objective",30,"记忆检测","合上笔记与讲义，纸笔独立完成今日所学视频配套检测，交卷后自动核对并生成错题。","objective"],
+  ["errors",25,"复盘 · 本课错题","逐题重做刚才记忆检测中的错题，对照解析在纸上标明错因。","errors"],
   ["recall",20,"历史错题巩固","重做往日到期的历史错题（暂无到期旧题时做 5 道公基与常识巩固）。","recall"],
   ["essay",150,"整套申论","纸笔限时 150 分钟，完成大作文后扫描交卷。","essay"],
-  ["essay-video",20,"申论视频解析","按本段标注起止时间看对应题型讲解，记录老师如何找点和组织答案。"],
+  ["essay-video",20,"申论视频解析","包含分段视频讲解与记笔记时间，记录老师如何找点和组织答案。"],
   ["essay-review",10,"申论复盘","对照自己的原答、视频方法和材料，找出一处失分原因。","essay-review"],
   ["rewrite",15,"申论改写","重写刚才复盘的一题或一段，扫描后比较两次评分。","rewrite"],
   ["interview",20,"面试一题","3 分钟列提纲，9 分钟手写，3 分钟口述，5 分钟复盘。","interview"],
@@ -438,45 +437,12 @@ function planSummary(day) {
   return "学习约 "+durationText(total)+"（目标 "+durationText(dailyStudyMin)+"–"+durationText(dailyStudyLimit)+"）· 运动 1 小时 · 自选开始时间，休息自定";
 }
 
+function videoSplitText(meta) {
+  return meta?"视频 "+durationText(meta.videoMin)+" + 记笔记 "+durationText(meta.noteMin):"";
+}
+
 function scheduleForDay(day) {
-  const {minutes}=planSession(day);
-  const news=hasNews(day)?newsSession(day):null;
-  const essayVid=essaySegment(day);
-  let rows=dailySchedule.flatMap(row=>{
-    if (row[0]==="news") return news?[[row[0],news.minutes,...row.slice(2)]]:[];
-    if (row[0]==="lesson") return [[row[0],minutes,...row.slice(2)]];
-    if (row[0]==="essay-video") return [[row[0],essayVid.minutes,...row.slice(2)]];
-    if (row[0]==="recall"&&day===0) return [];
-    return [row];
-  });
-  const total=list=>list.reduce((sum,[k,n])=>sum+(k==="exercise"?0:n),0);
-  // On 5-day news days, if adding Xingce video exceeds the daily study limit, skip the Xingce lesson video.
-  if (news&&total(rows)>dailyStudyLimit) rows=rows.filter(([k])=>k!=="lesson");
-  for (const drop of [["recall"],["interview"]]) {
-    if (total(rows)<=dailyStudyLimit) break;
-    rows=rows.filter(([k])=>!drop.includes(k));
-  }
-  const over=total(rows)-dailyStudyLimit;
-  if (over>0) {
-    let rem=over;
-    rows=rows.map(row=>{
-      if (rem<=0||!["errors","objective"].includes(row[0])) return row;
-      const cut=Math.min(rem,Math.max(0,row[1]-15));
-      rem-=cut;
-      return [row[0],row[1]-cut,...row.slice(2)];
-    });
-  }
-  const short=dailyStudyMin-total(rows);
-  if (short>0) {
-    let add=short;
-    rows=rows.map(row=>{
-      if (add<=0||!["objective","errors"].includes(row[0])) return row;
-      const inc=row[0]==="objective"?Math.min(add,25):add;
-      add-=inc;
-      return [row[0],row[1]+inc,...row.slice(2)];
-    });
-  }
-  return rows;
+  return computeDayPlan(day).rows;
 }
 
 const newsCycle = 5;
@@ -486,13 +452,13 @@ const newsMonths = [
   [4,30,"iryVI46xzeve"], [3,35,"i1VCT3m1x19a"],
   [2,10,"ilYtO3m1x0wh"], [1,29,"icxsz3hyi2lg"]
 ];
-const hasNews = day => day%newsCycle===0;
+const hasNews = day => (day+1)%newsCycle===0;
 function newsSessions() {
   return newsMonths.flatMap(([month,pages,id])=>{
-    const bv=month<=3?"BV1LBrTYxESr":"BV1NG411F783";
+    const bv=month===1?"BV1LBrTYxESr":"BV1NG411F783";
     const list=(window.XiangVideos?.[bv]||[]).flatMap(([title,,seconds],i)=>
       title.replace("【","").startsWith("2026年"+month+"月时政")?[{page:i+1,seconds}]:[]);
-    const items=list.length?list:[{page:1,seconds:3600}];
+    const items=list;
     const allPages=items.map(item=>item.page);
     return items.map(({page,seconds},i)=>({
       month,id,pages,bv,page,seconds,minutes:Math.ceil(seconds/60),allPages,
@@ -508,7 +474,7 @@ function newsSession(day) {
 function newsVideo(day) {
   const {month,bv,page,seconds,allPages}=newsSession(day);
   if (!window.XiangVideos?.[bv]?.[page-1]) return "";
-  return '<p>配套视频 · '+(month<=3?"时政梳理精讲":"月度时政热点串讲")+' · 时长 '+videoTime(seconds)+'</p>'+
+  return '<p>配套视频 · '+(month===1?"时政梳理精讲":"月度时政热点串讲")+' · 时长 '+videoTime(seconds)+'</p>'+
     courseLink(bv,page,"时政",0)+(allPages.length>1?
       '<details><summary>本月全部讲解</summary>'+allPages.map(p=>courseLink(bv,p,"时政")).join("")+'</details>':"")+
     '<details><summary>更多月份 · 2026 年 9 月、10 月</summary>'+courseLink("BV1NG411F783",2,"9 月")+courseLink("BV1NG411F783",1,"10 月")+'</details>';
@@ -699,27 +665,98 @@ function planCourse(date,studyDay) {
 
 // National Civil Service Exam (国考) high-frequency priority order across the 26 planTopics.
 const planTopicOrder = [6,0,1,5,21,25,3,24,9,13,19,15,2,7,11,22,12,17,14,8,20,23,16,18,4,10];
-function planSession(day) {
-  const sessions=planTopicOrder.map(i=>planTopics[i]).map(topic=>{
+function topicSessions() {
+  return planTopicOrder.map(i=>planTopics[i]).map(topic=>{
     const seconds=window.XiangVideos?.[topic[1]]?.[topic[2]-1]?.[2]||3600;
     return {topic,offset:0,end:seconds,minutes:Math.ceil(seconds/60)};
   });
-  // Keep Xingce lesson progression intact when 5-day news days switch to practice drills.
-  const index=Math.max(0,day-Math.ceil(day/newsCycle));
-  return {studyDay:day,...sessions[index%sessions.length]};
+}
+function computeDayPlan(targetDay) {
+  const sessions=topicSessions();
+  const safeDay=Math.max(0,Number.isFinite(targetDay)?Math.floor(targetDay):0);
+  let lessonIdx=0;
+  for (let d=0;d<=safeDay;d++) {
+    const session=sessions[lessonIdx%sessions.length];
+    const news=hasNews(d)?newsSession(d):null;
+    const essayVid=essaySegment(d);
+    let rows=dailySchedule.flatMap(row=>{
+      if (row[0]==="news") return news?[[row[0],news.minutes+15,row[2],row[3],row[4],{videoMin:news.minutes,noteMin:15}]]:[];
+      if (row[0]==="lesson") return [[row[0],session.minutes+20,row[2],row[3],row[4],{videoMin:session.minutes,noteMin:20}]];
+      if (row[0]==="essay-video") return [[row[0],essayVid.minutes+10,row[2],row[3],row[4],{videoMin:essayVid.minutes,noteMin:10}]];
+      if (row[0]==="recall"&&d===0) return [];
+      return [row];
+    });
+    const total=list=>list.reduce((sum,[k,n])=>sum+(k==="exercise"?0:n),0);
+    let hasLesson=true;
+    if (news) {
+      rows=rows.filter(([k])=>k!=="lesson");
+      hasLesson=false;
+    }
+    if (d<safeDay) {
+      if (hasLesson) lessonIdx++;
+      continue;
+    }
+    let over=total(rows)-dailyStudyLimit;
+    if (over>0) {
+      rows=rows.map(row=>{
+        const meta=row[5];
+        if (over<=0||!meta) return row;
+        const minNote=row[0]==="essay-video"?5:10;
+        const cut=Math.min(over,Math.max(0,meta.noteMin-minNote));
+        over-=cut;
+        return [row[0],row[1]-cut,row[2],row[3],row[4],{videoMin:meta.videoMin,noteMin:meta.noteMin-cut}];
+      });
+    }
+    for (const drop of [["recall"],["interview"]]) {
+      if (total(rows)<=dailyStudyLimit) break;
+      rows=rows.filter(([k])=>!drop.includes(k));
+    }
+    over=total(rows)-dailyStudyLimit;
+    if (over>0) {
+      rows=rows.map(row=>{
+        if (over<=0||!["errors","objective"].includes(row[0])) return row;
+        const cut=Math.min(over,Math.max(0,row[1]-15));
+        over-=cut;
+        return [row[0],row[1]-cut,...row.slice(2)];
+      });
+    }
+    let short=dailyStudyMin-total(rows);
+    if (short>0) {
+      const mainKey=hasLesson?"lesson":"news";
+      rows=rows.map(row=>{
+        const meta=row[5];
+        if (short<=0||!meta||row[0]!==mainKey) return row;
+        const inc=Math.min(short,75);
+        short-=inc;
+        return [row[0],row[1]+inc,row[2],row[3],row[4],{videoMin:meta.videoMin,noteMin:meta.noteMin+inc}];
+      });
+      if (short>0) {
+        rows=rows.map(row=>{
+          const meta=row[5];
+          if (short<=0||!meta||row[0]!=="essay-video") return row;
+          const inc=short;
+          short-=inc;
+          return [row[0],row[1]+inc,row[2],row[3],row[4],{videoMin:meta.videoMin,noteMin:meta.noteMin+inc}];
+        });
+      }
+    }
+    return {studyDay:d,...session,news,hasNewsVideo:Boolean(news),hasLessonVideo:hasLesson,rows};
+  }
+}
+function planSession(day) {
+  return computeDayPlan(day);
 }
 function assignedVideo(day) {
   const {topic,offset,end}=planSession(day);
-  return courseLink(topic[1],topic[2],topic[0],offset)+"<p>本集视频时长 "+videoTime(end-offset)+" · "+topicSteps[planTopics.indexOf(topic)]+"</p>";
+  return courseLink(topic[1],topic[2],topic[0],offset)+"<p>本集视频净时长 "+videoTime(end-offset)+" · "+topicSteps[planTopics.indexOf(topic)]+"</p>";
 }
 
 function dayTopic(day) {
-  if (hasNews(day)) {
-    const {month}=newsSession(day);
-    return {isNews:true,month,title:"2026 年 "+month+" 月时政考点专练",tags:["policy","statements","knowledge"]};
+  const {topic,news,hasNewsVideo}=computeDayPlan(day);
+  if (hasNewsVideo) {
+    return {isNews:true,isCombo:false,month:news.month,title:"P"+news.page+" · "+window.XiangVideos[news.bv][news.page-1][0],tags:["policy","statements","knowledge"]};
   }
-  const {topic}=planSession(day);
-  return {isNews:false,title:topic[0],tags:topic[3],courseKey:topic[4]};
+  return {isNews:false,isCombo:false,title:topic[0]+" · P"+topic[2]+" · "+window.XiangVideos[topic[1]][topic[2]-1][0],tags:topic[3],courseKey:topic[4]};
 }
 
 function courseTitleByKey(key) {
@@ -750,24 +787,35 @@ function answerKeyOf(paper,number) {
   return tq?tq.answer:window.XiangPrintedPages?.[paper]?.key?.[number-1];
 }
 
-function newsQuizSets(month) {
+function newsQuizSets(month,limit=0) {
   const list=window.XiangNewsQuizzes?.[month]||[];
   if (!list.length) return [];
-  const numbers=Array.from({length:list.length},(_,i)=>i+1);
+  const len=limit>0?Math.min(limit,list.length):list.length;
+  const numbers=Array.from({length:len},(_,i)=>i+1);
   return [{paper:{id:"news-"+month,title:"2026 年 "+month+" 月时政专项题库（对应本月视频与讲义）"},numbers,isText:true}];
 }
 
-function courseQuizSets(key,title) {
+function courseQuizSets(key,title,limit=0) {
   const list=window.XiangCourseQuizzes?.[key]||[];
   if (!list.length) return [];
-  const numbers=Array.from({length:list.length},(_,i)=>i+1);
+  const len=limit>0?Math.min(limit,list.length):list.length;
+  const numbers=Array.from({length:len},(_,i)=>i+1);
   return [{paper:{id:"course-"+key,title:title+" · 视频配套题库"},numbers,isText:true}];
 }
 
 function planSpecialty(day) {
   const {isNews,month,courseKey,title}=dayTopic(day);
-  if (isNews) return newsQuizSets(month);
-  return courseQuizSets(courseKey,title);
+  if (!isNews) return courseQuizSets(courseKey,title);
+  const sets=newsQuizSets(month);
+  if(sets.length) sets[0].paper.title=title+" · 本月配套检测";
+  if(month===1&&sets.length){
+    const {page,allPages}=newsSession(day);
+    const special=window.XiangVideos.BV1LBrTYxESr[page-1][0].includes("中央一号文件");
+    const groups=allPages.filter(p=>window.XiangVideos.BV1LBrTYxESr[p-1][0].includes("中央一号文件")===special);
+    sets[0].numbers=sets[0].numbers.filter(n=>window.XiangNewsQuizzes[month][n-1][0].includes("中央一号文件")===special)
+      .filter((_,i)=>i%groups.length===groups.indexOf(page));
+  }
+  return sets;
 }
 
 function studyClock(day,key,minutes) {
@@ -791,7 +839,7 @@ function studyQuestions(sets,mode) {
             index++;
             const nq=textQuizItem(paper.id,number);
             if (!nq) return "";
-            return '<section class="printed-review-question news-quiz-question"><h3>第 '+number+' 题</h3>'+
+            return '<section class="printed-review-question news-quiz-question"><h3>第 '+index+' 题</h3>'+
               '<p class="news-quiz-stem">'+html(nq.stem)+'</p>'+
               '<ol class="news-quiz-options">'+nq.options.map((opt,i)=>'<li><span class="news-opt-key">'+"ABCD"[i]+'.</span> '+html(opt)+'</li>').join("")+'</ol>'+
               (mode==="memory"?'<label class="study-choice">第 '+index+' 题 · 纸上选了 <select data-memory-answer="'+paper.id+'-'+number+'"><option value="">请选择</option><option>A</option><option>B</option><option>C</option><option>D</option><option>未答</option></select></label>':"")+
@@ -974,15 +1022,16 @@ function studyView(key,rawDay) {
   const back=link("← 每日计划","plan","","back-link");
   if (planDate()<startLabel||!Object.hasOwn(studyLabels,key)||String(day)!==rawDay) return back+"<p>请从今天的计划打开任务。</p>";
   const row=scheduleForDay(day).find(task=>task[0]===key);
+  if(!row) return back+"<p>今日任务已调整，请返回每日计划。</p>";
   const intro=back+heading(row[2],row[3]);
   const submission='<div class="actions"><button class="button primary" data-study-submit="'+key+'" data-day="'+day+'">'+
     (["objective","memory"].includes(key)?"交卷并核对":key==="lesson-review"?"完成复盘，开始同考点练习":"完成并返回计划")+'</button><span role="status" data-study-feedback></span></div>';
   if (["objective","memory","errors","recall"].includes(key)) {
-    const sets=key==="objective"?planSpecialty(day,true):reviewSets(day,key);
+    const sets=key==="objective"?planSpecialty(day):reviewSets(day,key);
     if (!sets.length) {
       if (key==="errors") {
         const doneBtn='<div class="actions"><button class="button primary" data-study-submit="errors" data-day="'+day+'">确认今日无遗留错题，进入下一项</button><span role="status" data-study-feedback></span></div>';
-        return intro+'<h2>'+html(dayTopic(day).title)+'</h2><p>今天尚未产生「本课错题」：若还未完成「考 · 同考点限时检测」，请先交卷，错题会自动汇总到这里；若今日检测全对或已复盘完毕，可直接点击下方按钮完成本项。</p>'+doneBtn;
+        return intro+'<h2>'+html(dayTopic(day).title)+'</h2><p>今天尚未产生「本课错题」：若还未完成「记忆检测」，请先交卷，错题会自动汇总到这里；若今日检测全对或已复盘完毕，可直接点击下方按钮完成本项。</p>'+doneBtn;
       }
       return intro+"<p>暂无可用题目，请检查试卷回收站。</p>";
     }
@@ -1139,9 +1188,8 @@ function refreshPlanProgress() {
 }
 
 function todayAssignment(day=planDay(planDate())) {
-  const papers=planPapers();
-  const active=dailyPaperIds.flatMap(id=>papers.filter(p=>p.id===id));
-  return active[day%active.length];
+  const paper=essayByNumber.get(16+day);
+  return paper&&!read(recycledPapersKey,{})[paper.id]?paper:undefined;
 }
 
 function assignedInterview(day) {
@@ -1195,16 +1243,7 @@ const topicSteps=[
   "想象切面经过哪些棱，核对交点数量。","标出已知边角，尝试相似、割补或等面积转化。",
   "标出主题词，判断是总分、分总还是提出问题后给对策。","从搭配对象、感情色彩和程度轻重筛选近义词。"
 ];
-const essayFocus=[
-  "生态文明 · 归纳现象、比较做法、拟评选方案","养老服务 · 梳理问题、提出对策、撰写汇报",
-  "文化自信 · 解释概念、拟讲话稿、提炼论点","特色产业 · 总结经验、分析充电设施短板",
-  "红色治理 · 提炼做法、撰写瓷都短评","交通拥堵 · 分析原因、提出文化产业建议",
-  "数字游民与乡村 · 分析双向作用、拟交流讲话","农村养老 · 概括措施、编写工作简报",
-  "城乡服务 · 梳理养殖特点、撰写汇报与案例","乡村文化 · 提炼村 BA 启示、评价艺术植入",
-  "社会信用与城市管理 · 归纳成效、拟倡议书","法治改革 · 梳理举措、评价营商环境、写短评",
-  "法治护苗 · 提炼做法、回应群众关切","人性化执法 · 分析尺度、论证执法温度",
-  "智能公共服务 · 归纳服务经验、写提案案由与建议"
-];
+const essayFocus=paper=>paper.subtitle+" · 4 题 · 100 分 · 本卷复盘重点为"+essayLesson(paper)[0];
 const interviewFocus=[
   ["岗位适应 · 初到乡镇如何赢得信任","综合分析 · 专业选择与就业","组织调研 · 合作社筹建"],
   ["组织策划 · 景区文创选品和试销","综合分析 · 流量治理的边界","应急应变 · 停车纠纷调解"],
@@ -1239,7 +1278,7 @@ function roadmap(rawDay) {
     const count=tasks.filter(([key])=>progress[date(d).replaceAll("/","-")+"-"+key]).length;
     const weekday="日一二三四五六"[new Date(planStart+d*86400000).getUTCDay()];
     return nav(d,(d===today?(preview?"首日 · ":"今天 · "):"")+short(d)+" 周"+weekday+
-      (!preview&&d<=today?" · "+count+"/"+tasks.length:"")+"<small>"+html(planSession(d).topic[0])+"</small>",d===day);
+      (!preview&&d<=today?" · "+count+"/"+tasks.length:"")+"<small>"+html(dayTopic(d).title)+"</small>",d===day);
   }).join("");
   const {topic,studyDay}=planSession(day);
   const page=markPage(date(day),studyDay);
@@ -1252,9 +1291,11 @@ function roadmap(rawDay) {
   const branch=(title,body)=>'<section><h3>'+title+'</h3>'+body+'</section>';
   const dayRows=scheduleForDay(day);
   const newsRow=dayRows.find(([key])=>key==="news");
-  const hasLesson=dayRows.some(([key])=>key==="lesson");
-  const nextNewsDay=Math.ceil(day/newsCycle)*newsCycle;
-  const news=newsRow?branch(durationText(newsRow[1])+" · "+newsRow[2],"<p>"+newsRow[3]+"</p>"+newsSources(day)):
+  const lessonRow=dayRows.find(([key])=>key==="lesson");
+  const essayVidRow=dayRows.find(([key])=>key==="essay-video");
+  const hasLesson=Boolean(lessonRow);
+  const nextNewsDay=Math.floor(day/newsCycle)*newsCycle+newsCycle-1;
+  const news=newsRow?branch(durationText(newsRow[1])+"（"+videoSplitText(newsRow[5])+"） · "+newsRow[2],"<p>"+newsRow[3]+"</p>"+newsSources(day)):
     branch("时政 · 每 "+newsCycle+" 天一次","<p>今日不排时政，下次安排在 "+date(nextNewsDay)+"。</p>");
   const mark="";
   const checkpoint=[
@@ -1264,11 +1305,11 @@ function roadmap(rawDay) {
     "复测一道旧错题，确认能独立做对并说清排除依据。"
   ][phase];
   const objective=hasLesson?
-    branch("行测 · "+html(topic[0]),assignedVideo(day)+'<p>看课 → 记忆检测 → 复盘本课错题。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>'):
-    branch(html(dayTopic(day).title),"<p>今日主攻时政，配套刷 2026 年 "+dayTopic(day).month+" 月时政专项记忆检测与复盘。</p>");
-  const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.match(/省市卷|县乡卷|行政执法卷|市直/)?.[0]||"整卷"):"暂无可用卷"),
-    (paper?'<p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)])+'</p>':"")+
-    '<p>写整卷 2 小时 30 分钟 → 看题型讲解 '+essayVid.minutes+' 分钟（'+videoTime(essayVid.offset)+'–'+videoTime(essayVid.end)+'） → 复盘 10 分钟 → 改写 15 分钟。</p>'+courseLink("BV1YM4y137h3",essayVid.page,essayVid.type,essayVid.offset)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
+    branch(durationText(lessonRow[1])+"（"+videoSplitText(lessonRow[5])+"） · 行测 · "+html(topic[0]),assignedVideo(day)+'<p>看课记笔记 → 记忆检测（30 分钟）→ 复盘本课错题（25 分钟）。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>'):
+    branch(html(dayTopic(day).title),"<p>今日主攻时政，配套完成 2026 年 "+dayTopic(day).month+" 月时政专项记忆检测（30 分钟）与错题复盘（25 分钟）。</p>");
+  const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.replace(/^申论 · /,"")):"暂无可用卷"),
+    (paper?'<p>'+html(essayFocus(paper))+'</p>':"")+
+    '<p>写整卷 2 小时 30 分钟 → 题型视频解析 '+durationText(essayVidRow?.[1]||30)+'（'+(essayVidRow?videoSplitText(essayVidRow[5]):"视频 "+essayVid.minutes+" 分钟")+'，'+videoTime(essayVid.offset)+'–'+videoTime(essayVid.end)+'） → 复盘 10 分钟 → 改写 15 分钟。</p>'+courseLink("BV1YM4y137h3",essayVid.page,essayVid.type,essayVid.offset)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
   const oral=branch("20 分钟 · 面试 · "+(interview?setLabel(interview.paper)+" 第 "+interview.question+" 题":"暂无可用题"),
     interview?'<p>'+html(interviewFocus[dailyPaperIds.indexOf(interview.paper.id)-9]?.[interview.question-1]||"结构化面试")+'</p><p>手写提纲，口述 3 分钟，补充一个可执行的细节。</p>':"");
   return '<section class="roadmap"><header class="plan-heading"><h1>长期计划</h1>'+
@@ -1279,7 +1320,7 @@ function roadmap(rawDay) {
     (weeklyGoals[week]||"依据错题回练薄弱模块")+'</strong><p>'+studyPhases[phase][2]+'</p></div>'+
     '<div class="map-body"><div class="map-days">'+days+'</div><article><h2>'+date(day)+' · 学习重点</h2>'+
     (day===today?link(preview?"预览首日计划":"进入今日计划","plan"):"")+'<div class="map-branches">'+news+objective+mark+
-    branch("15 分钟 · 行测记忆检测","<p>闭卷检测 10 题，核对并记录错因。</p>")+essay+oral+branch("运动 · 1 小时","<p>完成学习后运动。</p>")+
+    branch("记忆检测 30 分钟 · 复盘 25 分钟","<p>今日看过的记忆检测只考当天行测章节或当期时政，交卷后自动汇总错题复盘。</p>")+essay+oral+branch("运动 · 1 小时","<p>完成学习后运动。</p>")+
     '</div></article></div></section>';
 }
 
@@ -1295,29 +1336,31 @@ function dailyPlan() {
     '<p>'+(preview?startLabel+" · 预览":date+' · <span data-streak>连续学习 '+studyStreak(day)+' 天</span>')+'</p>'+
     '<small data-plan-progress>已完成 '+count+' / '+rows.length+' 项</small>'+
     '<progress class="plan-meter" data-plan-meter max="'+rows.length+'" value="'+count+'" aria-label="计划进度"></progress></header>'+
-    '<div class="rail-list">'+rows.map(([id,n,name])=>
+    '<div class="rail-list">'+rows.map(([id,n,name,,,meta])=>
       (groups[id]?'<h3>'+groups[id]+'</h3>':'')+
       '<div class="rail-row">'+(preview?'':'<input aria-label="完成'+name+'" type="checkbox" data-plan-task="'+id+'"'+(done.has(id)?' checked':'')+'>')+
-      '<button type="button" data-pick="'+id+'" aria-pressed="'+(id===key)+'"><span>'+name+'</span><small>'+durationText(n)+'</small></button></div>').join("")+'</div>'+
+      '<button type="button" data-pick="'+id+'" aria-pressed="'+(id===key)+'"><span>'+name+'</span><small>'+durationText(n)+(meta?'（'+videoSplitText(meta)+'）':'')+'</small></button></div>').join("")+'</div>'+
     '<footer>'+planSummary(day)+(recordSync&&!preview?'<div><small data-sync-status role="status"></small> <button class="quiet" data-sync-copy hidden>复制私有配对链接</button></div>':'')+'</footer></aside></section>';
 }
 
 function lessonPane(key,start=false) {
   const date=planDate(),day=planDay(date),preview=date<startLabel;
   const rows=scheduleForDay(day),i=rows.findIndex(r=>r[0]===key);
-  const [,minutes,title,desc]=rows[i];
+  if(i<0) return lessonPane(rows[0][0]);
+  const [,minutes,title,desc,,meta]=rows[i];
   const paper=todayAssignment(day), interview=assignedInterview(day);
   const essayVid=essaySegment(day);
   const media=["news","lesson","video","essay-video"].includes(key);
+  const noteBanner=meta?'<p class="guide-paper-note">时间分配：'+videoSplitText(meta)+'（合计 '+durationText(minutes)+'，请在纸质笔记本上手写梳理要点）。</p>':"";
   let content="";
-  if (key==="news") content=newsSources(day);
-  if (key==="lesson") content=assignedVideo(day);
-  if (key==="video") content=planCourse(date,day);
-  if (key==="essay-video") content='<p>本次看 '+videoTime(essayVid.offset)+'–'+videoTime(essayVid.end)+'（共 '+essayVid.minutes+' 分钟 / 全长 '+videoTime(essayVid.totalSec)+'）</p>'+
+  if (key==="news") content=noteBanner+newsSources(day);
+  if (key==="lesson") content=noteBanner+assignedVideo(day);
+  if (key==="video") content=noteBanner+planCourse(date,day);
+  if (key==="essay-video") content=noteBanner+'<p>本次视频区间 '+videoTime(essayVid.offset)+'–'+videoTime(essayVid.end)+'（视频 '+essayVid.minutes+' 分钟 / 全长 '+videoTime(essayVid.totalSec)+'）</p>'+
     courseLink("BV1YM4y137h3",essayVid.page,essayVid.type,essayVid.offset)+
     '<details><summary>按题型选课</summary>'+essayVideos.map(([label,p])=>courseLink("BV1YM4y137h3",p,label)).join("")+'</details>';
   if (key==="practice") content=planPractice(day);
-  if (key==="essay") content=paper?'<h3>'+html(numberedTitle(paper))+'</h3><p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)]||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day)):"暂无试卷";
+  if (key==="essay") content=paper?'<h3>'+html(numberedTitle(paper))+'</h3><p>'+html(essayFocus(paper)||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day)):"暂无试卷";
   if (key==="interview"&&interview) content='<p>'+html(window.XiangInterviews?.[interview.paper.id]?.[interview.question-1]?.prompt||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day));
   if (Object.hasOwn(studyLabels,key)) {
     const timed=["objective","memory"].includes(key);
@@ -1326,7 +1369,7 @@ function lessonPane(key,start=false) {
     else content=studyView(key,String(day));
   }
   const next=rows[i+1]?.[0];
-  return '<div class="pane-heading"><small>任务 '+(i+1)+' / '+rows.length+'　·　'+durationText(minutes)+'</small><h2>'+title+'</h2><p>'+desc+'</p></div>'+
+  return '<div class="pane-heading"><small>任务 '+(i+1)+' / '+rows.length+'　·　'+durationText(minutes)+(meta?'（'+videoSplitText(meta)+'）':'')+'</small><h2>'+title+'</h2><p>'+desc+'</p></div>'+
     (media?'<div class="inline-video"></div>':'')+'<div class="desk-content">'+content+'</div>'+
     (media?videoLibrary():"")+
     (next&& (preview||media)?'<button type="button" class="button primary" data-next="'+next+'">'+(preview?"下一项":"完成并继续")+' · '+rows[i+1][2]+'</button>':"")+
@@ -1545,7 +1588,7 @@ function historyFiles(paper) {
     '</div></details>';
 }
 
-const hasInterview=paper=>!!(window.XiangInterviews?.[paper.id]?.length||paper.interviewCount);
+const hasInterview=paper=>!paper.essayOnly&&!!(window.XiangInterviews?.[paper.id]?.length||paper.interviewCount);
 const interviewRecord=id=>read(interviewKey,{})[id]??{answers:{}};
 const interviewPrefix="interview-";
 const interviewDraft=id=>interviewPrefix+id;
@@ -2251,7 +2294,7 @@ function historyView() {
     const activePaper=catalog.find(p=>p.id===id)||paper;
     const retired=!catalog.some(p=>p.id===id);
     const titleId="history-paper-"+html(id);
-    const subjects=Object.entries(sections).map(([section,meta])=>{
+    const subjects=Object.entries(sections).filter(([section])=>!activePaper.essayOnly||section==="essay").map(([section,meta])=>{
       const subjectId=titleId+"-"+section;
       const attempt=latest.get(section);
       const inProgress=attempt?.submittedAt===null;
@@ -3373,7 +3416,7 @@ async function init() {
   const activePaper=currentAttempt()?.paper;
   const missingLayout=activePaper && !catalog.some(p=>p.id===activePaper.id &&
     (p.version===activePaper.version && p.layoutFor!==undefined || p.layoutFor?.includes(activePaper.version)));
-  const refreshNow=!catalog.length || missingLayout&&navigator.onLine;
+  const refreshNow=!essayByNumber.size || !catalog.length || missingLayout&&navigator.onLine;
   if (refreshNow) await updateCatalog();
   await expiredAttempts();
   await render();
