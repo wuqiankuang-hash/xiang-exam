@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 89;
+const appVersion = 90;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -355,42 +355,39 @@ function planDay(date) {
   return Math.max(0,Math.floor((Date.UTC(year,month-1,day)-planStart)/86400000));
 }
 const dailyPaperIds = [...Array.from({length:14},(_,i)=>"printed-"+String(i+1).padStart(2,"0")),"december-2026-mock-015"];
-const dataCourse = "wc29";
-const reasoningCourse = "wc30";
-const languageCourse = "wc33";
-const mathCourse = "wc28";
-const newsCourse = "wc20";
-const markCourseId = "wc31";
-const essayCourse = "wc21";
+const dataCourse = "BV1f4411C7z5";
+const reasoningCourse = "BV1uDjV6eESr";
+const languageCourse = "BV11a4y1j7kq";
+const mathCourse = "BV1nE411o7qp";
 const planTopics = [
-  ["资料分析 · 结构阅读与查数",dataCourse,2,["locate","dataStatements"]],
-  ["资料分析 · 速算与比值比较",dataCourse,3,["share","ratio","average"]],
+  ["资料分析 · 结构阅读与查数",dataCourse,4,["locate","dataStatements"]],
+  ["资料分析 · 速算与比值比较",dataCourse,5,["share","ratio","average"]],
   ["判断推理 · 图形中的位置和移动",reasoningCourse,1,["movement","symmetry"]],
-  ["言语理解 · 中心理解",languageCourse,1,["mainIdea","intent"]],
-  ["数量关系 · 工程效率",mathCourse,5,["work"]],
-  ["资料分析 · 速算复练",dataCourse,4,["share","average","ratio"]],
-  ["资料分析 · 统计术语和口径",dataCourse,1,["direct","locate","rate"]],
-  ["判断推理 · 图形数量规律",reasoningCourse,4,["figureCount"]],
-  ["言语理解 · 标题填入",languageCourse,3,["headline"]],
-  ["判断推理 · 定义判断",reasoningCourse,11,["definition","definitionExclude"]],
-  ["数量关系 · 行程问题",mathCourse,6,["travel"]],
-  ["判断推理 · 六面体及视图",reasoningCourse,8,["cubeNet"]],
-  ["言语理解 · 细节判断",languageCourse,4,["readingEvidence"]],
-  ["判断推理 · 类比推理",reasoningCourse,10,["analogy","analogyRole","analogyOrder","analogyFill","analogyWords","taxonomy"]],
-  ["言语理解 · 语句排序",languageCourse,5,["sentenceOrder"]],
-  ["判断推理 · 加强论证",reasoningCourse,15,["strengthen"]],
-  ["数量关系 · 排列组合",mathCourse,8,["count"]],
-  ["言语理解 · 语句填空",languageCourse,6,["sentenceGap"]],
-  ["数量关系 · 概率",mathCourse,9,["chance"]],
-  ["判断推理 · 削弱论证",reasoningCourse,16,["weaken"]],
-  ["言语理解 · 接语推断",languageCourse,7,["nextParagraph"]],
-  ["言语理解 · 逻辑填空",languageCourse,8,["wordGaps","wordGap"]],
-  ["判断推理 · 截面图",reasoningCourse,9,["sectionView"]],
-  ["数量关系 · 几何",mathCourse,12,["solid","plane"]],
-  ["言语理解 · 中心与行文脉络",languageCourse,2,["mainIdea","intent"]],
-  ["言语理解 · 词义辨析",languageCourse,9,["wordGaps","wordGap"]]
+  ["言语理解 · 中心理解",languageCourse,3,["mainIdea","intent"]],
+  ["数量关系 · 工程效率",mathCourse,6,["work"]],
+  ["资料分析 · 速算复练",dataCourse,6,["share","average","ratio"]],
+  ["资料分析 · 统计术语和口径",dataCourse,3,["direct","locate","rate"]],
+  ["判断推理 · 图形数量规律",reasoningCourse,3,["figureCount"]],
+  ["言语理解 · 标题填入",languageCourse,6,["headline"]],
+  ["判断推理 · 定义判断",reasoningCourse,7,["definition","definitionExclude"]],
+  ["数量关系 · 行程问题",mathCourse,7,["travel"]],
+  ["判断推理 · 六面体及视图",reasoningCourse,5,["cubeNet"]],
+  ["言语理解 · 细节判断",languageCourse,7,["readingEvidence"]],
+  ["判断推理 · 类比推理",reasoningCourse,8,["analogy","analogyRole","analogyOrder","analogyFill","analogyWords","taxonomy"]],
+  ["言语理解 · 语句排序",languageCourse,9,["sentenceOrder"]],
+  ["判断推理 · 加强论证",reasoningCourse,12,["strengthen"]],
+  ["数量关系 · 排列组合",mathCourse,9,["count"]],
+  ["言语理解 · 语句填空",languageCourse,10,["sentenceGap"]],
+  ["数量关系 · 概率",mathCourse,10,["chance"]],
+  ["判断推理 · 削弱论证",reasoningCourse,13,["weaken"]],
+  ["言语理解 · 接语推断",languageCourse,11,["nextParagraph"]],
+  ["言语理解 · 逻辑填空",languageCourse,12,["wordGaps","wordGap"]],
+  ["判断推理 · 截面图",reasoningCourse,6,["sectionView"]],
+  ["数量关系 · 几何",mathCourse,13,["solid","plane"]],
+  ["言语理解 · 中心与行文脉络",languageCourse,5,["mainIdea","intent"]],
+  ["言语理解 · 词义辨析",languageCourse,14,["wordGaps","wordGap"]]
 ];
-const essayVideos = [["归纳概括",2],["综合分析",5],["提出对策",8],["应用文",11],["大作文",15]];
+const essayVideos = [["归纳概括",3],["综合分析",6],["提出对策",9],["应用文",12],["大作文",16]];
 function essayLesson(paper) {
   // Match a task in each paper to its question-type lesson.
   const types=[0,2,1,0,1,3,1,3,0,1,3,1,2,4,3];
@@ -437,14 +434,15 @@ function scheduleForDay(day) {
 
 const newsCycle = 5;
 const newsMonths = [
-  [3,35,"i1VCT3m1x19a"], [2,10,"ilYtO3m1x0wh"], [1,29,"icxsz3hyi2lg"],
   [8,25,"ir5P046xzhkb"], [7,34,"iI03m46xzh4f"],
-  [6,47,"iZVrD46xzg9e"], [5,26,"iHk7R46xzfpe"], [4,30,"iryVI46xzeve"]
+  [6,47,"iZVrD46xzg9e"], [5,26,"iHk7R46xzfpe"],
+  [4,30,"iryVI46xzeve"], [3,35,"i1VCT3m1x19a"],
+  [2,10,"ilYtO3m1x0wh"], [1,29,"icxsz3hyi2lg"]
 ];
 const hasNews = day => day%newsCycle===0;
 function newsSessions() {
   return newsMonths.flatMap(([month,pages,id])=>{
-    const bv=month<=3?newsCourse:"BV1NG411F783";
+    const bv=month<=3?"BV1LBrTYxESr":"BV1NG411F783";
     const list=(window.XiangVideos?.[bv]||[]).flatMap(([title,,seconds],i)=>
       title.replace("【","").startsWith("2026年"+month+"月时政")?[{page:i+1,seconds}]:[]);
     const items=list.length?list:[{page:1,seconds:3600}];
@@ -463,7 +461,7 @@ function newsSession(day) {
 function newsVideo(day) {
   const {month,bv,page,seconds,allPages}=newsSession(day);
   if (!window.XiangVideos?.[bv]?.[page-1]) return "";
-  return '<p>配套视频 · '+(month<=3?"公考刘文超网校 · 马克原课":"月度时政补充课")+' · 时长 '+videoTime(seconds)+'</p>'+
+  return '<p>配套视频 · '+(month<=3?"马克原课":"章晓铭补充课")+' · 时长 '+videoTime(seconds)+'</p>'+
     courseLink(bv,page,"时政",0)+(allPages.length>1?
       '<details><summary>本月全部讲解</summary>'+allPages.map(p=>courseLink(bv,p,"时政")).join("")+'</details>':"")+
     '<details><summary>更多月份 · 2026 年 9 月、10 月</summary>'+courseLink("BV1NG411F783",2,"9 月")+courseLink("BV1NG411F783",1,"10 月")+'</details>';
@@ -538,16 +536,15 @@ function planExamAction(subject,paper,interview,day,showDetail=true) {
 
 function planCourseLinks(lessons,offset=0) {
   return '<ul class="plan-course-links">'+lessons.map(({page,title,seconds})=>
-    '<li>'+courseLink(markCourseId,page,"P"+page+" · "+title,seconds>offset?offset:0)+
+    '<li>'+courseLink("BV1hM4m1U7rA",page,"P"+page+" · "+title,seconds>offset?offset:0)+
     ' <small>全长约 '+Math.round(seconds/60)+' 分钟</small></li>').join("")+'</ul>';
 }
 
 const videoNames={
-  [dataCourse]:"资料分析 · 刘文超",[reasoningCourse]:"判断推理 · 刘文超",
-  [languageCourse]:"言语理解 · 阿里木江",[mathCourse]:"数量关系 · 刘文超",
-  [newsCourse]:"马克 · 时政梳理",[markCourseId]:"马克 · 公基常识",
-  [essayCourse]:"小马哥 · 申论系统课",wc27:"小马哥 · 联考申论刷题",wc22:"小马哥 · 国考申论刷题",
-  BV1NG411F783:"月度时政补充（4–10 月）"
+  [dataCourse]:"资料分析 · 刘文超",[reasoningCourse]:"判断推理 · 郝曜华",
+  [languageCourse]:"言语理解 · 霍克",[mathCourse]:"数量关系 · 刘文超",
+  BV1LBrTYxESr:"马克 · 时政梳理",BV1NG411F783:"公考章晓铭 · 月度时政",
+  BV1hM4m1U7rA:"马克 · 公基常识",BV1YM4y137h3:"小马哥 · 申论系统课",BV1NE41117dp:"小马哥 · 申论刷题"
 };
 
 function videoTime(seconds) {
@@ -556,42 +553,33 @@ function videoTime(seconds) {
 function courseLink(id,page,title,offset=0) {
   const video=window.XiangVideos?.[id]?.[page-1];
   if (!video) return "<span>课程目录未加载，请刷新重试。</span>";
-  return '<button type="button" class="watch-course" data-video="'+id+'" data-episode="'+page+'" data-offset="'+offset+'">▶ '+html(videoNames[id])+" · P"+page+" · "+html(video[0])+" · "+videoTime(video[2])+(offset&&!id.startsWith("wc")?" · 从 "+videoTime(offset)+" 看起":"")+'</button>';
+  return '<button type="button" class="watch-course" data-video="'+id+'" data-episode="'+page+'" data-offset="'+offset+'">▶ '+html(videoNames[id])+" · P"+page+" · "+html(video[0])+" · "+videoTime(video[2])+(offset?" · 从 "+videoTime(offset)+" 看起":"")+'</button>';
 }
 function videoLibrary() {
   if (!window.XiangVideos) return "";
   const entries=Object.entries(videoNames).filter(([id])=>window.XiangVideos[id]?.length);
   const total=entries.reduce((sum,[id])=>sum+window.XiangVideos[id].length,0);
-  return '<details class="course-library"><summary>全部课程 · '+entries.length+' 门 · '+total+' 集（公考刘文超网校）</summary>'+
+  return '<details class="course-library"><summary>全部课程 · '+entries.length+' 门 · '+total+' 集</summary>'+
     entries.map(([id,name])=>'<p>'+'<button class="watch-course" data-video="'+id+'" data-episode="1">'+name+" · "+window.XiangVideos[id].length+' 集</button>'+'</p>').join("")+'</details>';
 }
 function loadCourseFrame(frame,id,p,t,auto) {
   const ep=window.XiangVideos?.[id]?.[Number(p)-1];
   if (!ep) return;
   frame.title=ep[0];
-  frame.allow="autoplay; fullscreen; picture-in-picture; screen-wake-lock";
+  // Allow the player to run, but never grant popup or top navigation permissions.
+  frame.setAttribute("sandbox","allow-scripts allow-same-origin");
+  frame.allow="autoplay; fullscreen; picture-in-picture";
   frame.allowFullscreen=true;
-  if (id.startsWith("wc")) {
-    // Allow login forms inside the embedded wenchaoedu player without storing credentials in this app.
-    frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-forms");
-    frame.classList.add("wc-frame");
-    frame.src="https://www.wenchaoedu.com/video-course-video?"+new URLSearchParams({
-      course_id:id.slice(2),period_id:String(ep[1]),video_id:String(ep[3])
-    });
-  } else {
-    frame.setAttribute("sandbox","allow-scripts allow-same-origin");
-    frame.classList.remove("wc-frame");
-    frame.src="https://player.bilibili.com/player.html?"+new URLSearchParams({
-      bvid:id,cid:ep[1],p,t,autoplay:auto?1:0,poster:0,danmaku:0
-    });
-  }
+  frame.src="https://player.bilibili.com/player.html?"+new URLSearchParams({
+    bvid:id,cid:ep[1],p,t,autoplay:auto?1:0,poster:0,danmaku:0
+  });
 }
 function openCourse(id,page,offset) {
   if (!window.XiangVideos?.[id]?.[page-1]) return;
   const box=document.createElement("dialog");
   box.className="course-player";
   box.setAttribute("aria-label","课程视频");
-  box.innerHTML='<div class="news-bar"><strong>课程视频</strong><button type="button">关闭</button></div><select aria-label="选择课程"></select><select aria-label="选择分集"></select><iframe title="课程视频"></iframe><small class="video-note">视频源：公考刘文超网校（首次观看请在框内用账号密码登录一次，无需下载 APP，后续切课自动保持登录）。</small>';
+  box.innerHTML='<div class="news-bar"><strong>课程视频</strong><button type="button">关闭</button></div><select aria-label="选择课程"></select><select aria-label="选择分集"></select><iframe title="课程视频"></iframe><small>由哔哩哔哩提供，免登录直接播放，需联网。</small>';
   const [course,episode]=box.querySelectorAll("select");
   const frame=box.querySelector("iframe");
   for (const [bv,label] of Object.entries(videoNames)) if (window.XiangVideos[bv]?.length) course.add(new Option(label,bv));
@@ -629,7 +617,7 @@ function markPage(date,studyDay) {
 
 function planCourse(date,studyDay) {
   const lessons=window.XiangMarkCourse??[];
-  if (!lessons.length) return courseLink(markCourseId,2,"马克课程");
+  if (!lessons.length) return courseLink("BV1hM4m1U7rA",2,"马克课程");
   const saved=read(planCourseKey,{});
   const page=markPage(date,studyDay);
   if (page>lessons.length) return '<p>已排完全部课程，可从目录选集复习。</p>'+
@@ -876,7 +864,7 @@ function studyView(key,rawDay) {
   }
   if (key==="lesson-review") return intro+guidedLessonReview(day,false,submission);
   return intro+'<article class="paper-sheet readable-sheet">'+
-    (key==="video-review"?(lesson?courseLink(markCourseId,page,lesson.title):"马克课程"):
+    (key==="video-review"?(lesson?courseLink("BV1hM4m1U7rA",page,lesson.title):"马克课程"):
       (attempt?link("查看本卷评分与建议","result",attempt.id):link("查看考试记录","history")))+
     prompts[key].map((prompt,i)=>'<label class="study-step"><input type="checkbox" data-step> '+(i+1)+'. '+prompt+'</label>').join("")+
     (key==="essay-review"?'<label class="study-step">本次改写目标<input data-study-goal maxlength="120" placeholder="例如第 2 题，补上监督主体和整改期限" value="'+html(goal||"")+'"></label>':"")+
@@ -1116,7 +1104,7 @@ function roadmap(rawDay) {
     '<p>学完复述 10 分钟 → 同考点练习 40 分钟 → 独立检测 15 分钟 → 错题复盘 30 分钟 → 巩固 20 分钟。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>');
   const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.match(/省市卷|县乡卷|行政执法卷|市直/)?.[0]||"整卷"):"暂无可用卷"),
     (paper?'<p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)])+'</p>':"")+
-    '<p>写整卷 2 小时 30 分钟 → 看题型讲解 15 分钟 → 复盘 10 分钟 → 改写 15 分钟。</p>'+courseLink(essayCourse,part,type)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
+    '<p>写整卷 2 小时 30 分钟 → 看题型讲解 15 分钟 → 复盘 10 分钟 → 改写 15 分钟。</p>'+courseLink("BV1YM4y137h3",part,type)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
   const oral=branch("20 分钟 · 面试 · "+(interview?setLabel(interview.paper)+" 第 "+interview.question+" 题":"暂无可用题"),
     interview?'<p>'+html(interviewFocus[dailyPaperIds.indexOf(interview.paper.id)-9]?.[interview.question-1]||"结构化面试")+'</p><p>手写提纲，口述 3 分钟，补充一个可执行的细节。</p>':"");
   return '<section class="roadmap"><header class="plan-heading"><h1>长期计划</h1>'+
@@ -1161,8 +1149,8 @@ function lessonPane(key,start=false) {
   if (key==="news") content=newsSources(day);
   if (key==="lesson") content=assignedVideo(day);
   if (key==="video") content=planCourse(date,day);
-  if (key==="essay-video") content=courseLink(essayCourse,page,type)+
-    '<details><summary>按题型选课</summary>'+essayVideos.map(([label,p])=>courseLink(essayCourse,p,label)).join("")+'</details>';
+  if (key==="essay-video") content=courseLink("BV1YM4y137h3",page,type)+
+    '<details><summary>按题型选课</summary>'+essayVideos.map(([label,p])=>courseLink("BV1YM4y137h3",p,label)).join("")+'</details>';
   if (key==="practice") content=planPractice(day);
   if (key==="essay") content=paper?'<h3>'+html(numberedTitle(paper))+'</h3><p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)]||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day)):"暂无试卷";
   if (key==="interview"&&interview) content='<p>'+html(window.XiangInterviews?.[interview.paper.id]?.[interview.question-1]?.prompt||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day));
@@ -1186,10 +1174,7 @@ function inlineVideo(button,auto=false) {
   if (!window.XiangVideos?.[video]?.[Number(episode)-1]) return;
   const frame=document.createElement("iframe");
   loadCourseFrame(frame,video,episode,offset||0,auto);
-  const note=document.createElement("small");
-  note.className="video-note";
-  note.textContent=video.startsWith("wc")?"视频源：公考刘文超网校（首次观看请在框内用账号密码登录一次，无需下载 APP，后续切课自动保持登录）。":"备用视频源：哔哩哔哩外链播放器（需联网）。";
-  host.replaceChildren(frame,note);
+  host.replaceChildren(frame);
   if (auto) host.closest(".lesson-pane").scrollTop=0;
 }
 

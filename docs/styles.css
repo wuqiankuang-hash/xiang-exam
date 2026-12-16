@@ -475,7 +475,6 @@ dialog.course-player {width:min(96vw,1050px);max-height:95dvh;padding:12px}
 .course-player[open] {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .course-player select {width:100%;min-width:0;min-height:44px;font-size:16px}
 .course-player iframe {width:100%;aspect-ratio:16/9;height:auto;max-height:64dvh;border:0;background:black}
-.course-player iframe.wc-frame {aspect-ratio:auto;height:clamp(420px,70dvh,700px);max-height:74dvh;background:white}
 body:has(.course-player[open]) {overflow:hidden}
 
 #workspace:has(.desk){width:min(1540px,97%);margin:14px auto}
@@ -486,8 +485,6 @@ body:has(.course-player[open]) {overflow:hidden}
 .pane-heading h2{margin:.35rem 0;font-size:clamp(22px,2vw,30px)}
 .pane-heading p{color:var(--soft);margin-bottom:16px}
 .inline-video iframe{display:block;width:100%;aspect-ratio:16/9;height:auto;border:none;border-radius:10px;background:#111}
-.inline-video iframe.wc-frame{aspect-ratio:auto;height:clamp(420px,62dvh,660px);border:1px solid var(--line);background:white}
-.video-note{display:block;margin-top:6px;color:var(--soft);font-size:12px}
 .desk-content{margin-block:16px;overflow-wrap:anywhere}
 .desk-content p,.desk-content details,.desk-content .watch-course{margin-block:8px}
 .desk-content select{max-width:100%;min-height:40px;font-size:16px}
