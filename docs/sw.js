@@ -1,10 +1,10 @@
-const CACHE = "xiang-exam-shell-v68";
+const CACHE = "xiang-exam-shell-v69";
 const ENTRY = new URL("./index.html", self.location.href).href;
 const SCOPE_PATH = new URL(self.registration.scope).pathname;
 const ENTRY_PATH = new URL(ENTRY).pathname;
 const SHELL = [
-  ENTRY, "./forecast-2027.html", "./forecast-2027.csv", "./styles.css?v=68", "./scan.css", "./core.js?v=54", "./pen.js?v=56", "./scan.js", "./photos.js", "./paper.js?v=54", "./app.js?v=68", "./mark-course.js", "./plan-question-index.js", "./manifest.webmanifest",
-  "./record-sync-config.js?v=56", "./record-sync.js?v=56",
+  ENTRY, "./forecast-2027.html", "./forecast-2027.csv", "./styles.css?v=69", "./scan.css", "./core.js?v=54", "./pen.js?v=56", "./scan.js", "./photos.js", "./paper.js?v=54", "./app.js?v=69", "./mark-course.js", "./plan-question-index.js", "./manifest.webmanifest",
+  "./record-sync-config.js?v=56", "./record-sync.js?v=69",
   "./objective-question-shortcuts.js?v=61", "./objective-methods.js?v=61", "./printed-review.js?v=60",
   "./printed-pages.js?v=55", "./interviews.js?v=62", "./printed-reader.mjs?v=58", "./printed-reader.mjs?v=66",
   "./vendor/pdfjs-6.5.438/pdf.min.mjs", "./vendor/pdfjs-6.5.438/pdf.worker.min.mjs",

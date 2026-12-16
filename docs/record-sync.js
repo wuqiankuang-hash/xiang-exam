@@ -108,10 +108,11 @@ async function reconcile(vault) {
   const {items}=await request(vault,"list");
   const remote=new Map(items.map(([item,revision,deleted])=>[item,{revision,deleted}]));
   const keys=new Set([...local.keys(),...remote.keys(),...Object.keys(known)]);
-  let changed=false;
+  const groupsChanged=new Set();
   let retry=false;
   const names=item=>local.get(item)?.name||known[item]?.name||"";
-  const order=[...keys].sort((a,b)=>Number(names(b).startsWith("scan/"))-Number(names(a).startsWith("scan/")));
+  const priority=item=>names(item).startsWith("plan/")?2:names(item).startsWith("scan/")?1:0;
+  const order=[...keys].sort((a,b)=>priority(b)-priority(a));
   try {
     for (const item of order) {
       const here=local.get(item);
@@ -141,13 +142,13 @@ async function reconcile(vault) {
       const hash=value===null?null:await digest(JSON.stringify(value));
       if ((here?.hash??null)!==hash) {
         if (!await adapter.apply(name,value,here?.value)) { retry=true; continue; }
-        changed=true;
+        groupsChanged.add(name.split("/")[0]);
       }
       known[item]={name,hash,revision:there.revision};
     }
   } finally {
     await stored(key,known);
-    if (changed) adapter.changed();
+    if (groupsChanged.size) adapter.changed(groupsChanged);
   }
   return retry;
 }

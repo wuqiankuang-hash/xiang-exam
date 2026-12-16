@@ -23,7 +23,8 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 68;
+const appVersion = 69;
+const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
 const examLayouts = new WeakMap();
@@ -87,7 +88,7 @@ function readSelectedPapers() {
 let selectedPapers=readSelectedPapers();
 
 const syncGroups={attempts:attemptsKey,selected:selectedPapersKey,usage:usageKey,deleted:deletedUsageKey,
-  interview:interviewKey,recycled:recycledPapersKey};
+  interview:interviewKey,recycled:recycledPapersKey,plan:planProgressKey};
 const syncArrays=new Set(["attempts","selected"]);
 
 async function syncSnapshot() {
@@ -118,6 +119,7 @@ async function applySyncedRecord(name,value,expected) {
       group==="selected" && (value.id!==id||!validPaper(value)) ||
       ["usage","deleted"].includes(group) && !Number.isFinite(value) ||
       group==="recycled" && typeof value!=="boolean" ||
+      group==="plan" && (!/^\d{4}-\d{2}-\d{2}-[a-z-]+$/.test(id)||typeof value!=="boolean") ||
       group==="interview" && (!value.answers||typeof value.answers!=="object"))) throw new Error("data");
   const array=syncArrays.has(group);
   const key=syncGroups[group];
@@ -139,7 +141,7 @@ async function applySyncedRecord(name,value,expected) {
   return true;
 }
 
-const syncMessages={off:"在原浏览器打开私有配对链接，即可启用自动同步。",working:"正在同步考试记录和扫描件…",
+const syncMessages={off:"首次换设备时，请用已配对设备复制私有配对链接。",working:"正在同步每日进度和考试记录…",
   ready:"跨浏览器同步已完成",waiting:"有记录正在编辑，稍后自动同步。",offline:"同步暂时无法连接，联网后自动重试。",
   access:"配对链接无效或已停用。",other:"此浏览器已通过另一条私有链接配对。",
   capacity:"同步存储已满，新记录仍保存在这个浏览器。",data:"有同步数据无法读取，本机记录已保留。"};
@@ -151,8 +153,12 @@ function showSyncStatus() {
   app.querySelector("[data-sync-copy]").hidden=!recordSync.linked;
 }
 
-function syncedRecordsChanged() {
+function syncedRecordsChanged(groups) {
   const {screen,id}=route();
+  if (groups.has("plan")) {
+    refreshPlanProgress();
+    if (groups.size===1) return;
+  }
   if (screen==="exam"&&id&&findAttempt(id)?.submittedAt===null) return;
   if (scoreDialog.open||dialog.open||screen==="interview") return;
   render();
@@ -390,11 +396,22 @@ const dailySchedule = [
 ];
 
 function readDailyProgress(date) {
-  try {
-    const saved=JSON.parse(localStorage.getItem(planStorage));
-    if (saved?.date===date && Array.isArray(saved.completed)) return new Set(saved.completed);
-  } catch {}
-  return new Set();
+  const prefix=date.replaceAll("/","-")+"-";
+  return new Set(Object.entries(read(planProgressKey,{})).filter(([id,value])=>id.startsWith(prefix)&&value===true)
+    .map(([id])=>id.slice(prefix.length)));
+}
+
+function migratePlanProgress() {
+  const saved=read(planStorage,null);
+  if (!saved||!/^\d{4}\/\d{2}\/\d{2}$/.test(saved.date)||!Array.isArray(saved.completed)) return;
+  const records=read(planProgressKey,{});
+  for (const task of saved.completed) {
+    if (typeof task!=="string"||!/^[-a-z]+$/.test(task)) continue;
+    const id=saved.date.replaceAll("/","-")+"-"+task;
+    if (!Object.hasOwn(records,id)) records[id]=true;
+  }
+  localStorage.setItem(planProgressKey,JSON.stringify(records));
+  localStorage.removeItem(planStorage);
 }
 
 function planPapers() {
@@ -518,10 +535,21 @@ function updatePlanSlot() {
 }
 
 function savePlanTask(date,key,checked) {
-  const done=readDailyProgress(date);
-  if (checked) done.add(key);
-  else done.delete(key);
-  localStorage.setItem(planStorage,JSON.stringify({date,completed:[...done]}));
+  const records=read(planProgressKey,{});
+  records[date.replaceAll("/","-")+"-"+key]=checked;
+  localStorage.setItem(planProgressKey,JSON.stringify(records));
+  recordSync?.schedule();
+}
+
+function refreshPlanProgress() {
+  const plan=app.querySelector("[data-plan-date]");
+  if (!plan) return;
+  const tasks=[...plan.querySelectorAll("[data-plan-task]")];
+  const done=readDailyProgress(plan.dataset.planDate);
+  for (const task of tasks) task.checked=done.has(task.dataset.planTask);
+  const count=tasks.filter(task=>task.checked).length;
+  plan.querySelector("[data-plan-progress]").textContent="已完成 "+count+" / "+tasks.length+" 项";
+  plan.querySelector("[data-plan-meter]").value=count;
 }
 
 function dailyPlan() {
@@ -564,6 +592,8 @@ function dailyPlan() {
   return '<section class="daily-plan" data-plan-date="'+html(date)+'"><header class="plan-heading"><h1>每日计划</h1>'+
     '<div><span>'+html(date)+' · 第 '+(day+1)+' 天</span> <span data-plan-progress role="status">已完成 '+count+' / '+tasks.length+' 项</span></div></header>'+
     '<progress class="plan-meter" data-plan-meter aria-label="今日完成进度" max="'+tasks.length+'" value="'+count+'"></progress>'+
+    (recordSync?'<div class="plan-sync"><small data-sync-status role="status"></small> '+
+      '<button class="quiet" data-sync-copy hidden>复制私有配对链接</button></div>':"")+
     '<div class="plan-shortcuts">'+shortcuts.map(([title,detail,target])=>
       '<section class="plan-shortcut"><h2>'+title+'</h2><p>'+html(detail)+'</p>'+
       planExamAction(target,paper,interview,day,false)+'</section>').join("")+'</div>'+
@@ -1183,7 +1213,7 @@ async function render(focus=false) {
   topbar.hidden=takingExam;
   app.innerHTML=view;
   if (screen==="plan") updatePlanSlot();
-  if (recordSync&&screen==="history") showSyncStatus();
+  if (recordSync&&["plan","history"].includes(screen)) showSyncStatus();
   const printedSheet=app.querySelector("[data-pdf-url]");
   if (printedSheet) import("./printed-reader.mjs?v=58").then(reader=>{
     if (printedSheet.isConnected) reader.show(printedSheet);
@@ -2085,10 +2115,7 @@ app.addEventListener("change",async event=>{
       file.checked=!file.checked;
       return flash("无法在当前浏览器保存计划进度。");
     }
-    const tasks=[...app.querySelectorAll("[data-plan-task]")];
-    const count=tasks.filter(task=>task.checked).length;
-    app.querySelector("[data-plan-progress]").textContent="已完成 "+count+" / "+tasks.length+" 项";
-    app.querySelector("[data-plan-meter]").value=count;
+    refreshPlanProgress();
     return;
   }
   if (file.id==="backup-file") return restore(file);
@@ -2113,6 +2140,7 @@ window.addEventListener("online",()=>{
 });
 window.addEventListener("storage",event=>{
   if (Object.values(syncGroups).includes(event.key)) recordSync?.schedule();
+  if (event.key===planProgressKey) refreshPlanProgress();
   if (event.key===privateCatalogKey) { mergeCatalog(); if (["hall","recycle"].includes(route().screen)) render(); }
   if (event.key===recycledPapersKey&&["hall","recycle"].includes(route().screen)) render();
   if ([usageKey,deletedUsageKey].includes(event.key)&&["hall","history"].includes(route().screen)) render();
@@ -2147,6 +2175,7 @@ async function initReviewWorker() {
 
 async function init() {
   try { localStorage.removeItem("xiang-exam-review-access-v1"); } catch {}
+  try { migratePlanProgress(); } catch { flash("旧的计划进度暂时无法迁移。"); }
   if (location.hash.startsWith("#review=")) history.replaceState(history.state,"","#history");
   const address=new URL(location.href);
   if (address.searchParams.has("refresh")) {
