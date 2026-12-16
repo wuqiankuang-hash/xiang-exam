@@ -392,6 +392,12 @@ textarea,input:not([type]),input:is([type=text],[type=search],[type=number],[typ
 .plan-current {display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .8rem;margin:1rem 0;padding:.8rem 1rem;background:var(--mint);border-radius:10px;color:var(--green)}
 .plan-current a {color:inherit;text-underline-offset:.2em}
 .plan-current small {flex-basis:100%}
+.rewrite-pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:1rem;align-items:start}
+.rewrite-pair>section {min-width:0;overflow-wrap:anywhere}
+.rewrite-pair h3,.rewrite-report h3 {color:var(--green)}
+.rewrite-report li {margin-block:1rem}
+.rewrite-report li p {margin:.25rem 0}
+#rewrite-text {display:block;margin:.5rem 0 1rem;line-height:1.7}
 .plan-current time,.study-clock {font-variant-numeric:tabular-nums;font-weight:700;color:var(--green)}
 .study-clock {display:block;position:sticky;top:0;background:var(--mint);padding:.7rem 1rem;z-index:3}
 .study-choice,.study-step {display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.8rem 0;color:var(--green);font:1rem/1.6 system-ui}

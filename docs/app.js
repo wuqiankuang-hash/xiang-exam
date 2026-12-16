@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 71;
+const appVersion = 72;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -105,7 +105,8 @@ async function applySyncedRecord(name,value,expected) {
   const [group,id,task,...extra]=name.split("/");
   if (!idValid(id)||extra.length||(group!=="scan"&&task!==undefined)) throw new Error("data");
   const taking=currentAttempt()?.submittedAt===null&&currentAttempt()?.id===id;
-  if (["attempts","scan"].includes(group)&&(taking||runningGrades.has(id)||scoreEntry?.attempt?.id===id)) return false;
+  const editingRewrite=route().screen==="rewrite"&&route().id===id&&app.querySelector("#rewrite-text")===document.activeElement;
+  if (["attempts","scan"].includes(group)&&(editingRewrite||rewritePending.has(id)||taking||runningGrades.has(id)||scoreEntry?.attempt?.id===id)) return false;
   if (group==="interview"&&interviewIsEditing(id)) return false;
   if (group==="scan") {
     if (!/^\d{1,2}$/.test(task)||value!==null&&(!Array.isArray(value)||value.length>8||
@@ -337,7 +338,7 @@ const url = (screen,id="") => "#"+screen+(id?"/"+encodeURIComponent(id):"");
 const go = (screen,id) => { location.hash=url(screen,id); };
 function route() {
   const [screen,id,question] = location.hash.slice(1).split("/");
-  return { screen:["plan","study","practice","hall","recycle","paper","exam","result","history","interview"].includes(screen)?screen:"plan",id,question };
+  return { screen:["plan","rewrite","study","practice","hall","recycle","paper","exam","result","history","interview"].includes(screen)?screen:"plan",id,question };
 }
 const planStorage = "xiang-exam-daily-plan";
 const planCourseKey = "xiang-exam-plan-course";
@@ -448,6 +449,14 @@ function planCourseLinks(lessons,offset=0) {
 }
 
 function courseLink(id,page,title,offset=0) {
+  const chapter=window.XiangChapters?.[id]?.[page];
+  if (chapter) {
+    const course=planTopics.find(topic=>topic[1]===id)?.[0].split(" · ")[0]||
+      (id==="BV1NE41117dp"?"申论刷题":"小马哥申论");
+    title=course+" · P"+page+" · "+chapter;
+  }
+  if (id==="BV1hM4m1U7rA"&&!title.startsWith("P"+page+" · ")) title="马克 · P"+page+" · "+title;
+  if (offset) title+=" · 从第 "+Math.floor(offset/60)+" 分钟开始";
   return '<a href="https://www.bilibili.com/video/'+id+'/?p='+page+(offset?'&amp;t='+offset:'')+
     '" target="_blank" rel="noopener noreferrer">'+html(title)+'</a>';
 }
@@ -665,12 +674,19 @@ function studyView(key,rawDay) {
     rewrite:["遮住范文，按下午圈出的要求重新写一题或一段。","逐条比对材料，检查遗漏的主体、动作和结果是否补齐。","大声读一遍，删去空话，核对字数并标出改进的一句。"]
   };
   const attempt=attempts.filter(a=>a.section==="essay"&&a.paper.id===todayAssignment()?.id&&a.submittedAt!==null).sort((a,b)=>b.submittedAt-a.submittedAt)[0];
+  if (key==="rewrite") {
+    return intro+(goal?'<p>下午的目标 · '+html(goal)+'</p>':"")+
+      '<article class="paper-sheet readable-sheet">'+prompts.rewrite.map(text=>'<p>'+html(text)+'</p>').join("")+
+      (attempt?.grade&&!attempt.manualOnly?rewriteLinks(attempt):
+        '<p>先完成本卷申论首次评阅，取得分题评分后即可对比。</p>'+
+        (attempt?link("查看首次评分","result",attempt.id):link("返回计划开始申论","plan")))+'</article>';
+  }
   return intro+'<article class="paper-sheet readable-sheet">'+
     (key==="video-review"?(lesson?courseLink("BV1hM4m1U7rA",page,lesson.title):"马克课程"):
       (attempt?link("查看本卷评分与建议","result",attempt.id):link("查看考试记录","history")))+
     prompts[key].map((prompt,i)=>'<label class="study-step"><input type="checkbox" data-step> '+(i+1)+'. '+prompt+'</label>').join("")+
     (key==="essay-review"?'<label class="study-step">晚间改写目标<input data-study-goal maxlength="120" placeholder="例如第 2 题，补上监督主体和整改期限" value="'+html(goal)+'"></label>':"")+
-    (key==="rewrite"&&goal?'<p>下午记下的目标 · '+html(goal)+'</p>':"")+
+
     submission+'</article>';
 }
 
@@ -1326,6 +1342,140 @@ function exam(a, bank) {
   return examBook(a,bank)||'<p class="empty">本卷行测试题暂不可用。 <a href="#history">返回考试记录</a></p>';
 }
 
+const rewritePending=new Map();
+const originalText=(a,id)=>a.grade.transcriptions?.[id]||a.answers[id]||"";
+const rewriteKey=(a,id)=>a.id+"/"+(50+Number(id));
+
+function rewriteLinks(a) {
+  return '<section class="panel"><h2>改写与复评</h2><p>选择一题，扫描这道题的完整改写稿。其余题目沿用首次答案。</p><div class="actions">'+
+    a.grade.items.map(item=>'<a class="button secondary" href="'+url("rewrite",a.id)+'/'+item.id+'">第 '+item.id+' 题 · '+
+      (a.rewrites?.[item.id]?.grade?"查看对比":"扫描改写")+'</a>').join("")+'</div></section>';
+}
+
+function compareRewrite(before,after) {
+  const delta=after.score-before.score;
+  const changes=after.criteria.map(c=>{
+    const old=before.criteria.find(o=>o.label.trim()===c.label.trim()&&o.max===c.max);
+    return {c,old};
+  });
+  const improved=changes.filter(({c,old})=>old&&c.score>old.score);
+  const weak=changes.filter(({c})=>c.score<c.max);
+  const list=items=>items.map(({c,old})=>'<li><strong>'+html(c.label)+' · '+
+    (old?score(old.score)+' → ':'')+score(c.score)+' / '+c.max+'</strong>'+
+    (old?'<p>首次 · '+lines(old.reason)+'</p>':'')+
+    '<p>改写 · '+lines(c.reason)+'</p>'+(c.evidence?'<p>原文依据 · '+lines(c.evidence)+'</p>':'')+'</li>').join("");
+  return '<section class="panel rewrite-report"><h2>本题 '+score(before.score)+' → '+score(after.score)+' / '+after.max+
+    ' 分 · '+(delta>0?"提高 "+score(delta)+" 分":delta<0?"下降 "+score(-delta)+" 分":"持平")+'</h2>'+
+    '<h3>有进步的地方</h3><ul>'+ (list(improved)||'<li>暂无可直接核对的分项提分，请结合两次评语查看。</li>')+'</ul>'+
+    '<h3>还需要改进</h3><ul>'+(list(weak)||'<li>本次未列出分项扣分。</li>')+'</ul>'+
+    '<h3>下次修改建议</h3><p>'+lines(after.feedback)+'</p></section>';
+}
+
+function rewriteView(a,task) {
+  const id=task.id;
+  const first=a.grade.items.find(item=>item.id===id);
+  const draft=a.rewrites?.[id]||{};
+  const phase=rewritePending.get(a.id);
+  const latest=draft.grade;
+  return link("← 首次成绩","result",a.id,"back-link")+heading("第 "+id+" 题 · 改写复评",numberedTitle(a.paper))+
+    '<article class="paper-sheet readable-sheet"><p class="stem">'+lines(task.prompt)+'</p><p>'+lines(task.instructions)+'</p>'+
+    (latest?compareRewrite(first,latest):"")+
+    '<div class="rewrite-pair"><section><h3>首次 · '+score(first.score)+' / '+first.max+' 分</h3><p>'+lines(originalText(a,id)||"首次未作答")+
+    '</p><p>'+lines(first.feedback)+'</p>'+(a.photoDrafts?.[id]?'<div class="photo-answer" data-original-scan></div>':"")+'</section>'+
+    '<section><h3>改写稿'+(latest?' · '+score(latest.score)+' / '+latest.max+' 分':"")+'</h3>'+
+    (latest?'<p>'+lines(draft.gradedText)+'</p>':"")+
+    '<div class="photo-answer" data-rewrite-scan></div></section></div>'+
+    '<p>请扫描本题完整答案。仅改写一段时，请在识别后补齐其余段落再评分。</p>'+
+    '<button class="button secondary" data-rewrite-action="scan">识别改写稿</button>'+
+    '<label class="editor-label" for="rewrite-text">校对改写稿</label>'+
+    '<textarea id="rewrite-text" rows="9" maxlength="5000">'+html(draft.text||"")+'</textarea>'+
+    '<div class="actions"><button class="button primary" data-rewrite-action="grade">提交复评并对比</button>'+
+    '<span role="status" data-rewrite-status>'+html(phase||"")+'</span></div></article>';
+}
+
+function mountRewrite(a,task) {
+  const number=task.id;
+  const original=app.querySelector("[data-original-scan]");
+  if (original) window.XiangPhotos.mount(original,{key:a.id+"/"+number,readOnly:true,hasPhotos:true,notice:flash});
+  const editor=app.querySelector("#rewrite-text");
+  a.rewrites??={};
+  const draft=a.rewrites[number]??={};
+  editor.onchange=()=>{draft.text=editor.value;save();};
+  window.XiangPhotos.mount(app.querySelector("[data-rewrite-scan]"),{
+    key:rewriteKey(a,number),limit:task.max>0?Math.ceil(task.max/320)+1:5,hasPhotos:draft.photos,notice:flash,
+    canWrite:()=>!rewritePending.has(a.id)&&findAttempt(a.id)===a,
+    saved:hasPhotos=>{
+      draft.photos=hasPhotos;
+      draft.text="";
+      editor.value="";
+      save();
+    }
+  });
+  rewriteStatus(a,rewritePending.get(a.id)||"");
+}
+
+function rewriteStatus(a,text) {
+  if (route().screen!=="rewrite"||route().id!==a.id) return;
+  const status=app.querySelector("[data-rewrite-status]");
+  if (!status) return;
+  status.textContent=text;
+  const busy=rewritePending.has(a.id);
+  app.querySelector("#rewrite-text").disabled=busy;
+  for (const button of app.querySelectorAll("[data-rewrite-action]")) button.disabled=busy;
+}
+
+async function processRewrite(button) {
+  const {id,question}=route();
+  const a=findAttempt(id);
+  if (!a||rewritePending.has(id)) return;
+  const draft=a.rewrites?.[question];
+  if (!draft) return;
+  const scan=button.dataset.rewriteAction==="scan";
+  const text=app.querySelector("#rewrite-text").value.trim();
+  if (!scan&&text) { draft.text=text; save(); }
+  if (!scan&&!text) return flash("请先扫描识别并校对改写稿。");
+  if (!await confirm(scan?"识别改写稿":"提交改写复评",scan?"将本题新扫描件发送给英伟达识别。":"将校对稿和其他题首次答案发送给英伟达评分，仅保存本题的复评结果。",scan?"开始识别":"开始评分")) return;
+  if (rewritePending.has(id)||findAttempt(id)!==a) return;
+  const phase=label=>{rewritePending.set(id,label);rewriteStatus(a,label);};
+  let message="";
+  try {
+    await window.XiangPhotos.whenReady(id);
+    if (!scan&&draft.text?.trim()!==text) throw new Error("扫描件已变化，请重新识别并校对。");
+    phase("正在连接评阅服务…");
+    const endpoint=await endpointConfig();
+    if (!localStorage.getItem(reviewDeviceKey)) await connectReviewDevice(endpoint);
+    if (scan) {
+      const pages=await window.XiangInk.readPhotos(rewriteKey(a,question));
+      if (!pages.length) throw new Error("请先扫描改写稿。");
+      phase("正在识别改写稿…");
+      const data=await sendGrading(reviewEndpoint(endpoint,"recognize"),a,{},{[question]:pages});
+      const value=data.transcriptions?.[question];
+      if (typeof value!=="string"||!value.trim()||value.length>5000) throw new Error("未取得完整文字，请检查扫描件后重试。");
+      draft.text=value;
+      message="识别完成，请核对文字后提交复评。";
+    } else {
+      phase("正在评分并对比…");
+      const bank=await getPack(a.paper,true);
+      const answers=Object.fromEntries(bank.essay.tasks.map(task=>[task.id,String(task.id)===question?text:originalText(a,task.id)]));
+      const result=normalizeGrade(await sendGrading(endpoint,a,answers),bank.essay.tasks);
+      draft.grade=result.items.find(item=>String(item.id)===question);
+      draft.gradedText=text;
+      draft.text=text;
+      message="复评完成，已生成分项对比。";
+    }
+    if (findAttempt(id)!==a) throw new Error("考试记录已变动，请重新打开。");
+    if (!save()) throw new Error("本机未能保存复评，请检查存储空间。");
+    if (!scan&&todayAssignment()?.id===a.paper.id) markStudyDone("rewrite");
+    if (route().screen==="rewrite"&&route().id===id&&route().question===question) await render(true);
+  } catch (error) {
+    message=error.message||"评阅失败，请重试。";
+  } finally {
+    rewritePending.delete(id);
+    rewriteStatus(a,message);
+    flash(message);
+  }
+}
+
 function results(a, bank) {
   const isEssay=a.section==="essay";
   const manual=hasManualScore(a);
@@ -1361,7 +1511,7 @@ function results(a, bank) {
     '<section class="result-banner"><div><p class="label">'+(manual?"手动录入成绩":isEssay?"申论模拟估分":"行测模拟成绩")+'</p><div class="score">'+
     mainScore+(manual||a.grade?' <small>/ '+maximum+'</small>':"")+'</div>'+(note?"<p>"+html(note)+"</p>":"")+'</div>'+
     '<div class="result-actions"><button class="button white" data-manual-result="'+html(a.id)+'">'+
-    (manual?"修改手动成绩":"录入成绩")+'</button>'+link(isEssay?essayReview:"查看行测解析","exam",a.id,"button white")+'</div></section>'+detail;
+    (manual?"修改手动成绩":"录入成绩")+'</button>'+link(isEssay?essayReview:"查看行测解析","exam",a.id,"button white")+'</div></section>'+detail+(isEssay&&a.grade&&!a.manualOnly?rewriteLinks(a):'');
 }
 
 function historyView() {
@@ -1459,6 +1609,13 @@ async function render(focus=false) {
       app.innerHTML='<p class="empty" role="status">正在打开面试题本…</p>';
       const questions=window.XiangInterviews?.[id]??(await getPack(paper,true)).interview;
       view=interviewView(paper,questions);
+    } else if (screen==="rewrite") {
+      const attempt=findAttempt(id);
+      if (attempt?.section!=="essay"||!attempt.grade||attempt.manualOnly) throw new Error("请先完成首次申论评阅");
+      presentedBank=await getPack(attempt.paper,true);
+      const task=presentedBank.essay.tasks.find(item=>String(item.id)===question);
+      if (!task) throw new Error("找不到改写题目");
+      view=rewriteView(attempt,task);
     } else if (screen==="plan") view=dailyPlan();
     else if (screen==="study") view=studyView(id,question);
     else if (screen==="practice") view=planPractice(/^\d{1,5}$/.test(id??"")?Number(id):planDay(planDate()),question==="review");
@@ -1472,6 +1629,7 @@ async function render(focus=false) {
   topbar.hidden=takingExam;
   app.innerHTML=view;
   if (["plan","practice","study"].includes(screen)) updatePlanSlot();
+  if (screen==="rewrite"&&app.querySelector("#rewrite-text")) mountRewrite(findAttempt(id),presentedBank.essay.tasks.find(item=>String(item.id)===question));
   if (recordSync&&["plan","history"].includes(screen)) showSyncStatus();
   const printedSheet=app.querySelector("[data-pdf-url]");
   if (printedSheet) import("./printed-reader.mjs?v=58").then(reader=>{
@@ -2167,6 +2325,7 @@ document.addEventListener("click",async event=>{
   }
   const button=event.target.closest("button");
   if (!button || button.disabled) return;
+  if (button.dataset.rewriteAction) return processRewrite(button);
   if (button.hasAttribute("data-study-submit")) return submitStudy(button);
   if (button.dataset.planFinish) {
     const date=planDate();
