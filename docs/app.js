@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 96;
+const appVersion = 97;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -416,12 +416,9 @@ function essaySegment(day) {
 const dailySchedule = [
   ["news",0,"时政视频与原文","每 5 天一次，按本节视频时长观看并对照对应月份时政原文，梳理重点政策与关键词。"],
   ["lesson",0,"学 · 行测专项视频","按本集视频时长学习，暂停一道例题先想第一步，再听讲解。"],
-  ["lesson-review",10,"学 · 引导复盘","关掉视频，按 3 步先闭卷回忆再展开核对要点，自评掌握度后进入同考点练习。","lesson-review"],
-  ["practice",40,"练 · 同考点练习","先纸笔独立做题，再核对逐题解析并记录错因。","practice"],
-  ["objective",15,"考 · 同考点限时检测","用另一组同考点题闭卷检测，交卷后查看解析。","objective"],
-  ["errors",30,"复盘 · 本课错题","优先重做本次检测错题，再核对材料、选项和错因。","errors"],
-  ["recall",20,"历史错题巩固","合上资料，说出昨天的两个考点，再重做到期错题。","recall"],
-  ["memory",15,"行测记忆检测","闭卷完成 10 题，核对后记录结果。","memory"],
+  ["objective",40,"记忆检测","合上笔记与讲义，纸笔独立完成本课专项检测，交卷后自动核对并生成错题。","objective"],
+  ["errors",40,"复盘 · 本课错题","逐题重做刚才记忆检测中的错题，对照解析在纸上标明错因。","errors"],
+  ["recall",20,"历史错题巩固","重做往日到期的历史错题（暂无到期旧题时做 5 道公基与常识巩固）。","recall"],
   ["essay",150,"整套申论","纸笔限时 150 分钟，完成大作文后扫描交卷。","essay"],
   ["essay-video",20,"申论视频解析","按本段标注起止时间看对应题型讲解，记录老师如何找点和组织答案。"],
   ["essay-review",10,"申论复盘","对照自己的原答、视频方法和材料，找出一处失分原因。","essay-review"],
@@ -449,13 +446,13 @@ function scheduleForDay(day) {
     if (row[0]==="news") return news?[[row[0],news.minutes,...row.slice(2)]]:[];
     if (row[0]==="lesson") return [[row[0],minutes,...row.slice(2)]];
     if (row[0]==="essay-video") return [[row[0],essayVid.minutes,...row.slice(2)]];
-    if (day===0&&row[0]==="recall") return [["recall",row[1],row[2],"闭卷复述刚学的行测方法和例题思路，再做巩固题。","recall"]];
+    if (row[0]==="recall"&&day===0) return [];
     return [row];
   });
   const total=list=>list.reduce((sum,[k,n])=>sum+(k==="exercise"?0:n),0);
-  // On 5-day news days, if adding Xingce video exceeds the daily study limit, skip the lesson video and do practice drills instead.
-  if (news&&total(rows)>dailyStudyLimit) rows=rows.filter(([k])=>k!=="lesson"&&k!=="lesson-review");
-  for (const drop of [["memory"],["recall"],["interview"]]) {
+  // On 5-day news days, if adding Xingce video exceeds the daily study limit, skip the Xingce lesson video.
+  if (news&&total(rows)>dailyStudyLimit) rows=rows.filter(([k])=>k!=="lesson");
+  for (const drop of [["recall"],["interview"]]) {
     if (total(rows)<=dailyStudyLimit) break;
     rows=rows.filter(([k])=>!drop.includes(k));
   }
@@ -463,7 +460,7 @@ function scheduleForDay(day) {
   if (over>0) {
     let rem=over;
     rows=rows.map(row=>{
-      if (rem<=0||!["errors","practice"].includes(row[0])) return row;
+      if (rem<=0||!["errors","objective"].includes(row[0])) return row;
       const cut=Math.min(rem,Math.max(0,row[1]-15));
       rem-=cut;
       return [row[0],row[1]-cut,...row.slice(2)];
@@ -473,8 +470,8 @@ function scheduleForDay(day) {
   if (short>0) {
     let add=short;
     rows=rows.map(row=>{
-      if (add<=0||!["practice","errors"].includes(row[0])) return row;
-      const inc=row[0]==="practice"?Math.min(add,5):add;
+      if (add<=0||!["objective","errors"].includes(row[0])) return row;
+      const inc=row[0]==="objective"?Math.min(add,25):add;
       add-=inc;
       return [row[0],row[1]+inc,...row.slice(2)];
     });
@@ -753,29 +750,24 @@ function answerKeyOf(paper,number) {
   return tq?tq.answer:window.XiangPrintedPages?.[paper]?.key?.[number-1];
 }
 
-function newsQuizSets(month,review=false) {
+function newsQuizSets(month) {
   const list=window.XiangNewsQuizzes?.[month]||[];
   if (!list.length) return [];
-  const start=review?10:0;
-  const end=review?Math.min(20,list.length):Math.min(10,list.length);
-  const numbers=Array.from({length:Math.max(0,end-start)},(_,i)=>start+i+1);
-  return numbers.length?[{paper:{id:"news-"+month,title:"2026 年 "+month+" 月时政专项题库（对应本月视频与讲义）"},numbers,isText:true}]:[];
+  const numbers=Array.from({length:list.length},(_,i)=>i+1);
+  return [{paper:{id:"news-"+month,title:"2026 年 "+month+" 月时政专项题库（对应本月视频与讲义）"},numbers,isText:true}];
 }
 
-function courseQuizSets(key,title,review=false) {
+function courseQuizSets(key,title) {
   const list=window.XiangCourseQuizzes?.[key]||[];
   if (!list.length) return [];
-  const split=list.length>=20?list.length-10:Math.floor(list.length/2);
-  const start=review?split:0;
-  const end=review?list.length:split;
-  const numbers=Array.from({length:Math.max(0,end-start)},(_,i)=>start+i+1);
-  return numbers.length?[{paper:{id:"course-"+key,title:title+" · 视频配套题库"},numbers,isText:true}]:[];
+  const numbers=Array.from({length:list.length},(_,i)=>i+1);
+  return [{paper:{id:"course-"+key,title:title+" · 视频配套题库"},numbers,isText:true}];
 }
 
-function planSpecialty(day,review=false) {
+function planSpecialty(day) {
   const {isNews,month,courseKey,title}=dayTopic(day);
-  if (isNews) return newsQuizSets(month,review);
-  return courseQuizSets(courseKey,title,review);
+  if (isNews) return newsQuizSets(month);
+  return courseQuizSets(courseKey,title);
 }
 
 function studyClock(day,key,minutes) {
@@ -844,7 +836,7 @@ function planPractice(day,review=false) {
 }
 
 const studyLabels={
-  objective:"开始本课检测","lesson-review":"复盘后开始练习",recall:"开始巩固",errors:"重做错题",memory:"开始闭卷检测",
+  objective:"开始记忆检测","lesson-review":"复盘后开始检测",recall:"开始巩固",errors:"重做错题",memory:"开始闭卷检测",
   "video-review":"开始课程自测","essay-review":"开始引导复盘",rewrite:"开始改写"
 };
 const errorReasons=["待确认错因","审题遗漏","知识点不熟","找错数据","公式用错","计算失误","选项混淆","用时过长"];
@@ -997,7 +989,7 @@ function studyView(key,rawDay) {
     const memory=key==="memory"||key==="objective";
     const count=sets.reduce((sum,set)=>sum+set.numbers.length,0);
     const gongjiNote=key==="recall"&&sets[0]?.isGongjiFallback?'<p class="guide-paper-note">今日暂无到期历史错题，已自动安排「公基与常识」每日 5 题巩固（与本课错题不重复）。</p>':"";
-    return intro+ (key==="objective"||key==="errors"?"<h2>"+html(dayTopic(day).title)+"</h2>":"")+gongjiNote+(memory?studyClock(day,key,15):"")+'<p>共 '+count+' 题。'+
+    return intro+ (key==="objective"||key==="errors"?"<h2>"+html(dayTopic(day).title)+"</h2>":"")+gongjiNote+(memory?studyClock(day,key,row[1]||30):"")+'<p>共 '+count+' 题。'+
       (memory?"全程在纸上手写演算答题，交卷前逐题选出纸上答案，交卷后显示解析。":"全程在纸上手写独立重做，再展开解析核对，选择错因与重做结果。")+'</p>'+
       studyQuestions(sets,memory?"memory":key)+submission;
   }
@@ -1272,8 +1264,8 @@ function roadmap(rawDay) {
     "复测一道旧错题，确认能独立做对并说清排除依据。"
   ][phase];
   const objective=hasLesson?
-    branch("行测 · "+html(topic[0]),assignedVideo(day)+'<p>引导复盘 10 分钟 → 同考点练习 → 独立检测 15 分钟 → 错题复盘。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>'):
-    branch(html(dayTopic(day).title),"<p>今日主攻时政，不看行测新课视频，配套刷 2026 年 "+dayTopic(day).month+" 月时政专项题库（与本月视频和讲义逐条对应），完成限时检测与错题复盘。</p>");
+    branch("行测 · "+html(topic[0]),assignedVideo(day)+'<p>看课 → 记忆检测 → 复盘本课错题。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>'):
+    branch(html(dayTopic(day).title),"<p>今日主攻时政，配套刷 2026 年 "+dayTopic(day).month+" 月时政专项记忆检测与复盘。</p>");
   const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.match(/省市卷|县乡卷|行政执法卷|市直/)?.[0]||"整卷"):"暂无可用卷"),
     (paper?'<p>'+html(essayFocus[dailyPaperIds.indexOf(paper.id)])+'</p>':"")+
     '<p>写整卷 2 小时 30 分钟 → 看题型讲解 '+essayVid.minutes+' 分钟（'+videoTime(essayVid.offset)+'–'+videoTime(essayVid.end)+'） → 复盘 10 分钟 → 改写 15 分钟。</p>'+courseLink("BV1YM4y137h3",essayVid.page,essayVid.type,essayVid.offset)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
