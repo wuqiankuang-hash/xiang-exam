@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 100;
+const appVersion = 101;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -389,11 +389,12 @@ const planTopics = [
   ["言语理解 · 词义辨析",languageCourse,14,["wordGaps","wordGap"],"lang-blank2"]
 ];
 const gongjiTopics = [
-  ["gongji-phil","哲学原理（唯物论/辩证法/认识论）"],
-  ["gongji-econ","经济常识（宏观调控/市场机制）"],
-  ["gongji-law","法律基础（宪法/民法/刑法/行政法）"],
-  ["gongji-doc","公文与管理（法定文种/行文规范）"],
-  ["gongji-hist","历史人文（党史/科技典籍/文学常识）"]
+  ["gongji-pol","政治理论（习思想/重要全会/党政方针）"],
+  ["gongji-law","高频法律（宪法/行政法/民法/刑法/新治安法）"],
+  ["gongji-phil","马哲与政经（唯物论/辩证法/认识论/政经）"],
+  ["gongji-econ","经济常识（宏观调控/市场机制/财税指标）"],
+  ["gongji-doc","公文与管理（法定文种/行文规范/行政管理）"],
+  ["gongji-hist","科技人文与省情（党史/科技地理/湖湘文化）"]
 ];
 const essayVideos = [["归纳概括",3],["综合分析",6],["提出对策",9],["应用文",12],["大作文",16]];
 function essayLesson(paper) {
@@ -417,7 +418,8 @@ const dailySchedule = [
   ["lesson",0,"学 · 行测专项视频","包含视频学习与暂停推导记笔记时间，总结题型特征与解题步骤。"],
   ["objective",30,"记忆检测","合上笔记与讲义，纸笔独立完成今日所学视频配套检测，交卷后自动核对并生成错题。","objective"],
   ["errors",25,"复盘 · 本课错题","逐题重做刚才记忆检测中的错题，对照解析在纸上标明错因。","errors"],
-  ["recall",20,"历史错题巩固","重做往日到期的历史错题（暂无到期旧题时做 5 道公基与常识巩固）。","recall"],
+  ["politics",15,"政治理论与常识每日练","每天固定 10 题（政治理论/马哲 4 题 + 高频法律 3 题 + 经济/公文/科技人文省情 3 题），纸笔独立作答，交卷核对解析并自动沉淀错题。","politics"],
+  ["recall",20,"历史错题巩固","重做往日到期的历史错题（暂无到期旧题时加练 5 道政治理论与常识巩固）。","recall"],
   ["essay",150,"整套申论","纸笔限时 150 分钟，完成大作文后扫描交卷。","essay"],
   ["essay-video",20,"申论视频解析","包含分段视频讲解与记笔记时间，记录老师如何找点和组织答案。"],
   ["essay-review",10,"申论复盘","对照自己的原答、视频方法和材料，找出一处失分原因。","essay-review"],
@@ -857,7 +859,7 @@ function courseTitleByKey(key) {
   const pt=planTopics.find(t=>t[4]===key);
   if (pt) return pt[0]+" · 视频配套题库";
   const gt=gongjiTopics.find(t=>t[0]===key);
-  if (gt) return "公基与常识 · "+gt[1];
+  if (gt) return "政治理论与常识 · "+gt[1];
   return "视频配套专项题库";
 }
 
@@ -980,7 +982,7 @@ function planPractice(day,review=false) {
 }
 
 const studyLabels={
-  objective:"开始记忆检测","lesson-review":"复盘后开始检测",recall:"开始巩固",errors:"重做错题",memory:"开始闭卷检测",
+  objective:"开始记忆检测","lesson-review":"复盘后开始检测",politics:"开始每日 10 题",recall:"开始巩固",errors:"重做错题",memory:"开始闭卷检测",
   "video-review":"开始课程自测","essay-review":"开始引导复盘",rewrite:"开始改写"
 };
 const errorReasons=["待确认错因","审题遗漏","知识点不熟","找错数据","公式用错","计算失误","选项混淆","用时过长"];
@@ -1014,6 +1016,28 @@ function recordError(input) {
     recordSync?.schedule();
     flash(input.value?"已加入错题复习。":"已移出错题复习。");
   } catch { flash("错题保存失败，请检查本机存储。"); }
+}
+
+function dailyPoliticsSets(day) {
+  const safeDay=Math.max(0,Math.floor(Number(day)||0));
+  const picks=[
+    ["gongji-pol",3],
+    ["gongji-phil",1],
+    ["gongji-law",3],
+    ["gongji-econ",1],
+    ["gongji-doc",1],
+    ["gongji-hist",1]
+  ];
+  const sets=[];
+  for (const [key,count] of picks) {
+    const list=window.XiangCourseQuizzes?.[key]||[];
+    if (!list.length) continue;
+    const take=Math.min(count,list.length);
+    const numbers=[];
+    for (let i=0;i<take;i++) numbers.push(((safeDay*take+i)%list.length)+1);
+    sets.push({paper:{id:"course-"+key,title:courseTitleByKey(key)},numbers,isText:true});
+  }
+  return sets;
 }
 
 function gongjiRecallSet(day) {
@@ -1121,9 +1145,9 @@ function studyView(key,rawDay) {
   if(!row) return back+"<p>今日任务已调整，请返回每日计划。</p>";
   const intro=back+heading(row[2],row[3]);
   const submission='<div class="actions"><button class="button primary" data-study-submit="'+key+'" data-day="'+day+'">'+
-    (["objective","memory"].includes(key)?"交卷并核对":key==="lesson-review"?"完成复盘，开始同考点练习":"完成并返回计划")+'</button><span role="status" data-study-feedback></span></div>';
-  if (["objective","memory","errors","recall"].includes(key)) {
-    const sets=key==="objective"?planSpecialty(day):reviewSets(day,key);
+    (["objective","memory","politics"].includes(key)?"交卷并核对":key==="lesson-review"?"完成复盘，开始同考点练习":"完成并返回计划")+'</button><span role="status" data-study-feedback></span></div>';
+  if (["objective","memory","errors","recall","politics"].includes(key)) {
+    const sets=key==="objective"?planSpecialty(day):key==="politics"?dailyPoliticsSets(day):reviewSets(day,key);
     if (!sets.length) {
       if (key==="errors") {
         const doneBtn='<div class="actions"><button class="button primary" data-study-submit="errors" data-day="'+day+'">确认今日无遗留错题，进入下一项</button><span role="status" data-study-feedback></span></div>';
@@ -1131,9 +1155,10 @@ function studyView(key,rawDay) {
       }
       return intro+"<p>暂无可用题目，请检查试卷回收站。</p>";
     }
-    const memory=key==="memory"||key==="objective";
+    const memory=["memory","objective","politics"].includes(key);
     const count=sets.reduce((sum,set)=>sum+set.numbers.length,0);
-    const gongjiNote=key==="recall"&&sets[0]?.isGongjiFallback?'<p class="guide-paper-note">今日暂无到期历史错题，已自动安排「公基与常识」每日 5 题巩固（与本课错题不重复）。</p>':"";
+    const gongjiNote=key==="recall"&&sets[0]?.isGongjiFallback?'<p class="guide-paper-note">今日暂无到期历史错题，已自动安排「政治理论与常识」每日 5 题巩固（与本课错题不重复）。</p>':
+      key==="politics"?'<p class="guide-paper-note">按湖南省考权重固定配题：政治理论/马哲 4 题 + 高频法律 3 题 + 经济/公文/科技人文省情 3 题，错题自动进入错题本循环复习。</p>':"";
     return intro+ (key==="objective"||key==="errors"?"<h2>"+html(dayTopic(day).title)+"</h2>":"")+gongjiNote+(memory?studyClock(day,key,row[1]||30):"")+'<p>共 '+count+' 题。'+
       (memory?"全程在纸上手写演算答题，交卷前逐题选出纸上答案，交卷后显示解析。":"全程在纸上手写独立重做，再展开解析核对，选择错因与重做结果。")+'</p>'+
       studyQuestions(sets,memory?"memory":key)+submission;
@@ -1196,7 +1221,7 @@ function submitStudy(button) {
     const split=id.lastIndexOf("-");
     const paper=id.slice(0,split);
     const number=Number(id.slice(split+1));
-    const right=["memory","objective"].includes(key)?answerKeyOf(paper,number)===field.value:field.value==="独立做对";
+    const right=["memory","objective","politics"].includes(key)?answerKeyOf(paper,number)===field.value:field.value==="独立做对";
     if (right) correct++;
     const item=errors[id];
     if (!right) {
@@ -1226,13 +1251,13 @@ function submitStudy(button) {
     pane.finished=true;
     if (key==="objective") pane.drafts?.delete("errors");
     refreshPlanProgress();
-    if (!["objective","memory"].includes(key)) {
+    if (!["objective","memory","politics"].includes(key)) {
       const rows=scheduleForDay(day);
       return pickTask(rows[rows.findIndex(r=>r[0]===key)+1][0]);
     }
   }
   if (key==="lesson-review") return go("practice",String(day));
-  if (!["memory","objective"].includes(key)) return go("plan");
+  if (!["memory","objective","politics"].includes(key)) return go("plan");
   for (const field of answers) {
     field.disabled=true;
     const section=field.closest(".printed-review-question");
@@ -1417,7 +1442,8 @@ function roadmap(rawDay) {
     (weeklyGoals[week]||"依据错题回练薄弱模块")+'</strong><p>'+studyPhases[phase][2]+'</p></div>'+
     '<div class="map-body"><div class="map-days">'+days+'</div><article><h2>'+date(day)+' · 学习重点</h2>'+
     (day===today?link(preview?"预览首日计划":"进入今日计划","plan"):"")+'<div class="map-branches">'+news+objective+mark+
-    branch("记忆检测 30 分钟 · 复盘 25 分钟","<p>今日看过的记忆检测只考当天行测章节或当期时政，交卷后自动汇总错题复盘。</p>")+essay+oral+branch("运动 · 1 小时","<p>完成学习后运动。</p>")+
+    branch("记忆检测 30 分钟 · 复盘 25 分钟","<p>今日看过的记忆检测只考当天行测章节或当期时政，交卷后自动汇总错题复盘。</p>")+
+    branch("15 分钟 · 政治理论与常识每日练","<p>每天固定 10 题（政治理论/马哲 4 题 + 高频法律 3 题 + 经济/公文/科技人文省情 3 题），错题自动沉淀至错题本循环巩固。</p>")+essay+oral+branch("运动 · 1 小时","<p>完成学习后运动。</p>")+
     '</div></article></div></section>';
 }
 
@@ -1460,9 +1486,10 @@ function lessonPane(key,start=false) {
   if (key==="essay") content=paper?'<h3>'+html(numberedTitle(paper))+'</h3><p>'+html(essayFocus(paper)||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day)):"暂无试卷";
   if (key==="interview"&&interview) content='<p>'+html(window.XiangInterviews?.[interview.paper.id]?.[interview.question-1]?.prompt||"")+'</p>'+(preview?"":planExamAction(key,paper,interview,day));
   if (Object.hasOwn(studyLabels,key)) {
-    const timed=["objective","memory"].includes(key);
+    const timed=["objective","memory","politics"].includes(key);
+    const timedTitle=key==="politics"?"政治理论与常识每日 10 题（思政 4 + 法律 3 + 经济/公文/常识 3）":dayTopic(day).title;
     if (preview) content=key==="lesson-review"?guidedLessonReview(day,true):'<p>计划开始后可进入本项。</p>';
-    else if (timed&&!start) content='<h3>'+html(dayTopic(day).title)+'</h3><p>点击开始后计时。</p><button class="button primary" data-begin="'+key+'">'+studyLabels[key]+'</button>';
+    else if (timed&&!start) content='<h3>'+html(timedTitle)+'</h3><p>限时 '+minutes+' 分钟，点击开始后计时。</p><button class="button primary" data-begin="'+key+'">'+studyLabels[key]+'</button>';
     else content=studyView(key,String(day));
   }
   const next=rows[i+1]?.[0];
@@ -2238,7 +2265,7 @@ function bankCategories() {
     {id:"reasoning",label:"判断推理",subs:byModule("判断推理")},
     {id:"language",label:"言语理解",subs:byModule("言语理解")},
     {id:"math",label:"数量关系",subs:byModule("数量关系")},
-    {id:"gongji",label:"公基与常识",subs:gongjiSubs},
+    {id:"gongji",label:"政治理论与常识",subs:gongjiSubs},
     {id:"essay",label:"申论题库",subs:essaySubs},
     {id:"interview",label:"面试题库",subs:interviewSubs},
     {id:"mistakes",label:"我的错题本",subs:[
