@@ -486,6 +486,12 @@ body:has(.news-reader[open]) {overflow:hidden}
 .news-body {overflow-anchor:none;min-height:0;scroll-snap-type:none;touch-action:pan-y pinch-zoom}
 .news-body .news-page {position:relative;margin:0;background:white;overflow:hidden}
 .news-page canvas {display:block;position:absolute;inset:0;height:100%}
+.news-digest {max-width:54rem;margin:0 auto;padding:18px 20px 28px;color:var(--ink);line-height:1.75}
+.news-digest h2 {margin:0 0 14px;font-size:1.3rem;color:var(--green)}
+.news-digest section {margin:0 0 18px;padding:12px 14px;border:1px solid #d9dfd9;border-radius:10px;background:#fafbf9}
+.news-digest h3 {margin:0 0 8px;font-size:1.04rem;color:var(--green)}
+.news-digest ul {margin:0;padding-left:1.3rem;display:grid;gap:6px}
+.news-digest-note {margin:12px 0 0;color:var(--soft);font-size:.92rem}
 
 .watch-course {display:inline-block;border:0;border-radius:8px;background:var(--mint);color:var(--green);white-space:normal;text-align:left;line-height:1.6;padding:10px 14px;min-height:44px;max-width:100%;overflow-wrap:anywhere}
 .course-library {margin:12px 0}

@@ -23,7 +23,7 @@ const deletedUsageKey = "xiang-exam-paper-deleted-usage-v1";
 const recycledPapersKey = "xiang-exam-recycled-papers-v1";
 const reviewDeviceKey = "xiang-exam-review-device-approved";
 const interviewKey = "xiang-exam-interview-v1";
-const appVersion = 99;
+const appVersion = 100;
 const planProgressKey = "xiang-exam-plan-progress-v2";
 const recordSync = window.XiangRecordSync;
 const packs = new Map();
@@ -446,52 +446,128 @@ function scheduleForDay(day) {
 }
 
 const newsCycle = 5;
-const newsMonths = [
-  [8,25,"ir5P046xzhkb"], [7,34,"iI03m46xzh4f"],
-  [6,47,"iZVrD46xzg9e"], [5,26,"iHk7R46xzfpe"],
-  [4,30,"iryVI46xzeve"], [3,35,"i1VCT3m1x19a"],
-  [2,10,"ilYtO3m1x0wh"], [1,29,"icxsz3hyi2lg"]
-];
+const minNewsYM = 2026 * 12;
+const newsPdfMeta = {
+  "8":[25,"ir5P046xzhkb"], "7":[34,"iI03m46xzh4f"],
+  "6":[47,"iZVrD46xzg9e"], "5":[26,"iHk7R46xzfpe"],
+  "4":[30,"iryVI46xzeve"], "3":[35,"i1VCT3m1x19a"],
+  "2":[10,"ilYtO3m1x0wh"], "1":[29,"icxsz3hyi2lg"]
+};
+const newsKey = (year,month) => year===2026 ? String(month) : year+"-"+month;
+const newsLabel = (year,month) => year+" 年 "+month+" 月";
+function parseNewsKey(raw) {
+  if (!raw) return null;
+  const text=String(raw);
+  if (/^\d{4}-\d{1,2}$/.test(text)) {
+    const [year,month]=text.split("-").map(Number);
+    return month>=1&&month<=12?{year,month,key:newsKey(year,month)}:null;
+  }
+  const month=Number(text);
+  return Number.isInteger(month)&&month>=1&&month<=12?{year:2026,month,key:String(month)}:null;
+}
+function sortedNewsQuizKeys() {
+  return Object.keys(window.XiangNewsQuizzes||{})
+    .map(parseNewsKey)
+    .filter(info=>info&&window.XiangNewsQuizzes[info.key]?.length)
+    .sort((a,b)=>(b.year*12+b.month)-(a.year*12+a.month));
+}
+function newsVideoInfo(year,month) {
+  const prefix=year+"年"+month+"月时政";
+  for (const bv of ["BV1NG411F783","BV1LBrTYxESr"]) {
+    const matches=(window.XiangVideos?.[bv]||[]).flatMap(([title,,seconds],i)=>
+      title.replace("【","").startsWith(prefix)?[{page:i+1,seconds}]:[]);
+    if (matches.length) {
+      return {
+        bv, page:matches[0].page, seconds:matches[0].seconds,
+        minutes:Math.ceil(matches[0].seconds/60),
+        allPages:matches.map(m=>m.page)
+      };
+    }
+  }
+  return {bv:"",page:0,seconds:5400,minutes:90,allPages:[]};
+}
 const hasNews = day => (day+1)%newsCycle===0;
-function newsSessions() {
-  return newsMonths.flatMap(([month,pages,id])=>{
-    const bv=month===1?"BV1LBrTYxESr":"BV1NG411F783";
-    const list=(window.XiangVideos?.[bv]||[]).flatMap(([title,,seconds],i)=>
-      title.replace("【","").startsWith("2026年"+month+"月时政")?[{page:i+1,seconds}]:[]);
-    const items=list;
-    const allPages=items.map(item=>item.page);
-    return items.map(({page,seconds},i)=>({
-      month,id,pages,bv,page,seconds,minutes:Math.ceil(seconds/60),allPages,
-      first:Math.floor(i*pages/items.length)+1,last:Math.floor((i+1)*pages/items.length)
-    }));
-  });
-}
 function newsSession(day) {
-  const list=newsSessions(), slot=Math.floor(day/newsCycle);
-  return {slot,review:slot>=list.length,...list[slot%list.length]};
+  const safeDay=Math.max(0,Math.floor(Number(day)||0));
+  const targetSlot=Math.floor(safeDay/newsCycle);
+  const counts=new Map();
+  let chosenYM=minNewsYM, lastYM=-1, review=false;
+  for (let slot=0;slot<=targetSlot;slot++) {
+    const d=slot*newsCycle+newsCycle-1;
+    const dt=new Date(planStart+d*86400000);
+    const latestYM=Math.max(minNewsYM,dt.getUTCFullYear()*12+dt.getUTCMonth()-1);
+    let minCount=Infinity;
+    for (let ym=latestYM;ym>=minNewsYM;ym--) {
+      const c=counts.get(ym)||0;
+      if (c<minCount) minCount=c;
+    }
+    let pick=-1;
+    for (let ym=latestYM;ym>=minNewsYM;ym--) {
+      if ((counts.get(ym)||0)===minCount) {
+        if (pick<0) pick=ym;
+        if (minCount===0||ym!==lastYM) { pick=ym; break; }
+      }
+    }
+    chosenYM=pick;
+    lastYM=pick;
+    review=minCount>0;
+    counts.set(pick,minCount+1);
+  }
+  const year=Math.floor(chosenYM/12), month=(chosenYM%12)+1;
+  const key=newsKey(year,month);
+  const pdf=newsPdfMeta[key]||null;
+  const digest=window.XiangNewsDigests?.[key]||null;
+  const video=newsVideoInfo(year,month);
+  return {
+    slot:targetSlot, review, year, month, key,
+    pages:pdf?pdf[0]:0, id:pdf?pdf[1]:"",
+    hasPdf:Boolean(pdf), hasDigest:Boolean(digest),
+    first:1, last:pdf?pdf[0]:0,
+    ...video
+  };
 }
-
+function newsArchiveLinks() {
+  const items=[];
+  for (let m=10;m>=1;m--) {
+    const info=newsVideoInfo(2026,m);
+    if (info.bv&&info.page) items.push(courseLink(info.bv,info.page,"2026年"+m+"月",0));
+  }
+  return items.length?'<details><summary>已收录全部月度时政视频（2026 年 1–10 月）</summary>'+items.join("")+'</details>':"";
+}
 function newsVideo(day) {
-  const {month,bv,page,seconds,allPages}=newsSession(day);
-  if (!window.XiangVideos?.[bv]?.[page-1]) return "";
-  return '<p>配套视频 · '+(month===1?"时政梳理精讲":"月度时政热点串讲")+' · 时长 '+videoTime(seconds)+'</p>'+
-    courseLink(bv,page,"时政",0)+(allPages.length>1?
-      '<details><summary>本月全部讲解</summary>'+allPages.map(p=>courseLink(bv,p,"时政")).join("")+'</details>':"")+
-    '<details><summary>更多月份 · 2026 年 9 月、10 月</summary>'+courseLink("BV1NG411F783",2,"9 月")+courseLink("BV1NG411F783",1,"10 月")+'</details>';
+  const {year,month,bv,page,seconds,allPages}=newsSession(day);
+  if (bv&&page&&window.XiangVideos?.[bv]?.[page-1]) {
+    return '<p>配套视频 · '+(bv==="BV1LBrTYxESr"?"时政梳理精讲":"月度时政热点串讲")+' · 时长 '+videoTime(seconds)+'</p>'+
+      courseLink(bv,page,"时政",0)+(allPages.length>1?
+        '<details><summary>本月全部讲解（共 '+allPages.length+' 集）</summary>'+allPages.map(p=>courseLink(bv,p,"时政")).join("")+'</details>':"")+
+      newsArchiveLinks();
+  }
+  const q=encodeURIComponent(year+"年"+month+"月时政热点串讲");
+  return '<p>配套视频 · '+newsLabel(year,month)+'时政串讲（视频待合集更新，建议先精读下方要点并去 B 站检索最新讲解）</p>'+
+    '<p><a class="button secondary" target="_blank" rel="noopener noreferrer" href="https://www.bilibili.com/video/BV1NG411F783/">查看章晓铭月度时政合集</a> '+
+    '<a class="button secondary" target="_blank" rel="noopener noreferrer" href="https://search.bilibili.com/all?keyword='+q+'">B 站搜索本月时政视频</a></p>'+
+    newsArchiveLinks();
 }
 function newsSources(day) {
-  const {month,id,first,last,review}=newsSession(day);
-  const phase=review?"复习 · 先回忆再对照原文":"精读 · 对照视频看原文";
-  return '<p><button type="button" class="button" data-news-day="'+day+'">点击阅读</button> <strong>时政月报 · 2026 年 '+month+' 月 · 第 '+first+'–'+last+' 页</strong>（'+phase+'）</p>'+
+  const {year,month,id,first,last,review,hasPdf,hasDigest}=newsSession(day);
+  const label=newsLabel(year,month);
+  const phase=review?"复习 · 先回忆再对照原文":"精读 · 对照视频与要点梳理";
+  const reading=hasPdf?
+    '<p><button type="button" class="button" data-news-day="'+day+'">点击阅读</button> <strong>时政月报 · '+label+' · 第 '+first+'–'+last+' 页</strong>（'+phase+'）</p>'+
     '<p><a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/'+id+'">网盘下载</a> · '+
-    '<a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/b0mbgsd4f">全部月报</a></p>'+
-    newsVideo(day)+"最新政策补充："+ '<p><a href="https://www.gov.cn/" target="_blank" rel="noopener noreferrer">中国政府网</a> · '+
+    '<a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/b0mbgsd4f">全部月报</a></p>':
+    hasDigest?
+    '<p><button type="button" class="button" data-news-day="'+day+'">点击阅读</button> <strong>时政要点讲义 · '+label+'</strong>（'+phase+' · 内置精读版）</p>'+
+    '<p><a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/b0mbgsd4f">全部月报网盘</a></p>':
+    '<p><strong>时政月报 · '+label+'</strong>（待该月结束后补充月报讲义与专项题库）</p>'+
+    '<p><a target="_blank" rel="noopener noreferrer" href="https://wenchaoedu.lanzouw.com/b0mbgsd4f">全部月报网盘</a></p>';
+  return reading+newsVideo(day)+"最新政策补充："+ '<p><a href="https://www.gov.cn/" target="_blank" rel="noopener noreferrer">中国政府网</a> · '+
     '<a href="https://www.hunan.gov.cn/" target="_blank" rel="noopener noreferrer">湖南省政府门户网站</a></p>';
 }
 
 function openNews(day) {
-  const {month,first}=newsSession(day);
-  const file="./news/2026-"+month+".pdf";
+  const {year,month,key,first,hasPdf,hasDigest}=newsSession(day);
+  const label=newsLabel(year,month);
   const box=document.createElement("dialog");
   box.className="news-reader";
   box.setAttribute("aria-label","时政月报阅读");
@@ -499,14 +575,27 @@ function openNews(day) {
   const close=box.querySelector("button");
   const body=box.querySelector(".news-body");
   const title=box.querySelector("strong");
-  title.textContent="2026 年 "+month+" 月时政 · 上下滑动阅读";
+  title.textContent=label+"时政 · 上下滑动阅读";
   close.onclick=()=>box.close();
   box.onclose=()=>box.remove();
   document.body.append(box);
   box.showModal();
-  import("./news-reader.mjs?v=79").then(reader=>{
-    if (box.open) return reader.read(box,body,file,first);
-  }).catch(()=>{body.textContent="加载失败，请关闭后重试。";});
+  if (hasPdf) {
+    const file="./news/"+year+"-"+month+".pdf";
+    import("./news-reader.mjs?v=79").then(reader=>{
+      if (box.open) return reader.read(box,body,file,first);
+    }).catch(()=>{body.textContent="加载失败，请关闭后重试。";});
+    return;
+  }
+  if (hasDigest) {
+    const sections=window.XiangNewsDigests[key]||[];
+    body.innerHTML='<article class="news-digest"><h2>'+html(label)+'时政核心考点精读</h2>'+
+      sections.map(([heading,points])=>'<section><h3>'+html(heading)+'</h3><ul>'+
+        points.map(p=>'<li>'+html(p)+'</li>').join("")+'</ul></section>').join("")+
+      '<p class="news-digest-note">建议：边读边在纸质笔记本上标出会议名称、核心提法、数字与时间节点，随后完成本项记忆检测。</p></article>';
+    return;
+  }
+  body.innerHTML='<article class="news-digest"><h2>'+html(label)+'时政</h2><p>该月尚未结束或月报尚未发布，待月度结束后补充完整讲义与题库。</p></article>';
 }
 
 function readDailyProgress(date) {
@@ -754,7 +843,12 @@ function assignedVideo(day) {
 function dayTopic(day) {
   const {topic,news,hasNewsVideo}=computeDayPlan(day);
   if (hasNewsVideo) {
-    return {isNews:true,isCombo:false,month:news.month,title:"P"+news.page+" · "+window.XiangVideos[news.bv][news.page-1][0],tags:["policy","statements","knowledge"]};
+    const epTitle=news.bv&&news.page?window.XiangVideos?.[news.bv]?.[news.page-1]?.[0]:"";
+    return {
+      isNews:true,isCombo:false,year:news.year,month:news.month,newsKey:news.key,
+      title:epTitle?newsLabel(news.year,news.month)+"时政 · "+epTitle:newsLabel(news.year,news.month)+"时政热点梳理",
+      tags:["policy","statements","knowledge"]
+    };
   }
   return {isNews:false,isCombo:false,title:topic[0]+" · P"+topic[2]+" · "+window.XiangVideos[topic[1]][topic[2]-1][0],tags:topic[3],courseKey:topic[4]};
 }
@@ -770,9 +864,9 @@ function courseTitleByKey(key) {
 function textQuizItem(paperId,number) {
   if (!paperId) return null;
   if (paperId.startsWith("news-")) {
-    const month=Number(paperId.slice(5));
-    const item=window.XiangNewsQuizzes?.[month]?.[number-1];
-    return item?{kind:"news",month,number,title:"2026 年 "+month+" 月时政专项题库（对应本月视频与讲义）",stem:item[0],options:item[1],answer:item[2],explain:item[3]}:null;
+    const info=parseNewsKey(paperId.slice(5));
+    const item=info?window.XiangNewsQuizzes?.[info.key]?.[number-1]:null;
+    return item?{kind:"news",year:info.year,month:info.month,newsKey:info.key,number,title:newsLabel(info.year,info.month)+"时政专项题库（对应本月视频与讲义）",stem:item[0],options:item[1],answer:item[2],explain:item[3]}:null;
   }
   if (paperId.startsWith("course-")) {
     const key=paperId.slice(7);
@@ -787,12 +881,14 @@ function answerKeyOf(paper,number) {
   return tq?tq.answer:window.XiangPrintedPages?.[paper]?.key?.[number-1];
 }
 
-function newsQuizSets(month,limit=0) {
-  const list=window.XiangNewsQuizzes?.[month]||[];
+function newsQuizSets(key,limit=0) {
+  const info=parseNewsKey(key);
+  if (!info) return [];
+  const list=window.XiangNewsQuizzes?.[info.key]||[];
   if (!list.length) return [];
   const len=limit>0?Math.min(limit,list.length):list.length;
   const numbers=Array.from({length:len},(_,i)=>i+1);
-  return [{paper:{id:"news-"+month,title:"2026 年 "+month+" 月时政专项题库（对应本月视频与讲义）"},numbers,isText:true}];
+  return [{paper:{id:"news-"+info.key,title:newsLabel(info.year,info.month)+"时政专项题库（对应本月视频与讲义）"},numbers,isText:true}];
 }
 
 function courseQuizSets(key,title,limit=0) {
@@ -804,18 +900,18 @@ function courseQuizSets(key,title,limit=0) {
 }
 
 function planSpecialty(day) {
-  const {isNews,month,courseKey,title}=dayTopic(day);
+  const {isNews,year,month,newsKey:nKey,courseKey,title}=dayTopic(day);
   if (!isNews) return courseQuizSets(courseKey,title);
-  const sets=newsQuizSets(month);
-  if(sets.length) sets[0].paper.title=title+" · 本月配套检测";
-  if(month===1&&sets.length){
-    const {page,allPages}=newsSession(day);
-    const special=window.XiangVideos.BV1LBrTYxESr[page-1][0].includes("中央一号文件");
-    const groups=allPages.filter(p=>window.XiangVideos.BV1LBrTYxESr[p-1][0].includes("中央一号文件")===special);
-    sets[0].numbers=sets[0].numbers.filter(n=>window.XiangNewsQuizzes[month][n-1][0].includes("中央一号文件")===special)
-      .filter((_,i)=>i%groups.length===groups.indexOf(page));
+  const sets=newsQuizSets(nKey);
+  if (sets.length) {
+    sets[0].paper.title=title+" · 本月配套检测";
+    return sets;
   }
-  return sets;
+  const latest=sortedNewsQuizKeys()[0];
+  if (!latest) return [];
+  const fallback=newsQuizSets(latest.key);
+  if (fallback.length) fallback[0].paper.title=newsLabel(year,month)+"时政待月末补充 · 暂用 "+newsLabel(latest.year,latest.month)+" 时政巩固";
+  return fallback;
 }
 
 function studyClock(day,key,minutes) {
@@ -1304,9 +1400,10 @@ function roadmap(rawDay) {
     "混合练习时，先写出识别这一题型的关键词。",
     "复测一道旧错题，确认能独立做对并说清排除依据。"
   ][phase];
+  const topicInfo=dayTopic(day);
   const objective=hasLesson?
     branch(durationText(lessonRow[1])+"（"+videoSplitText(lessonRow[5])+"） · 行测 · "+html(topic[0]),assignedVideo(day)+'<p>看课记笔记 → 记忆检测（30 分钟）→ 复盘本课错题（25 分钟）。</p><p>'+topicSteps[planTopics.indexOf(topic)]+checkpoint+'</p>'):
-    branch(html(dayTopic(day).title),"<p>今日主攻时政，配套完成 2026 年 "+dayTopic(day).month+" 月时政专项记忆检测（30 分钟）与错题复盘（25 分钟）。</p>");
+    branch(html(topicInfo.title),"<p>今日主攻时政，配套完成 "+newsLabel(topicInfo.year,topicInfo.month)+"时政专项记忆检测（30 分钟）与错题复盘（25 分钟）。</p>");
   const essay=branch("申论 · "+(paper?setLabel(paper)+" · "+html(paper.title.replace(/^申论 · /,"")):"暂无可用卷"),
     (paper?'<p>'+html(essayFocus(paper))+'</p>':"")+
     '<p>写整卷 2 小时 30 分钟 → 题型视频解析 '+durationText(essayVidRow?.[1]||30)+'（'+(essayVidRow?videoSplitText(essayVidRow[5]):"视频 "+essayVid.minutes+" 分钟")+'，'+videoTime(essayVid.offset)+'–'+videoTime(essayVid.end)+'） → 复盘 10 分钟 → 改写 15 分钟。</p>'+courseLink("BV1YM4y137h3",essayVid.page,essayVid.type,essayVid.offset)+'<p>复盘时选出失分最多的一题，改写后比较两次得分。</p>');
@@ -1380,6 +1477,7 @@ function inlineVideo(button,auto=false) {
   const host=app.querySelector(".inline-video");
   const {video,episode,offset}=button.dataset;
   if (!window.XiangVideos?.[video]?.[Number(episode)-1]) return;
+  host.hidden=false;
   const frame=document.createElement("iframe");
   loadCourseFrame(frame,video,episode,offset||0,auto);
   const bar=document.createElement("div");
@@ -1400,14 +1498,16 @@ function mountReviewSheets() {
 function mountPane() {
   const pane=app.querySelector(".lesson-pane");
   if (!pane) return;
-  const watch=pane.querySelector(".desk-content [data-video]");
+  const watch=[...pane.querySelectorAll(".desk-content [data-video]")].find(el=>!el.closest("details"));
   const selected=app.querySelector('.rail-row [aria-pressed="true"]');
   if (selected&&selected.closest(".rail-list").scrollTop===0) {
     const list=selected.closest(".rail-list");
     const delta=selected.getBoundingClientRect().bottom-list.getBoundingClientRect().bottom;
     if (delta>0) list.scrollTop+=delta;
   }
-  if (watch&&pane.querySelector(".inline-video")) inlineVideo(watch);
+  const inlineHost=pane.querySelector(".inline-video");
+  if (watch&&inlineHost) inlineVideo(watch);
+  else if (inlineHost) inlineHost.hidden=true;
   pane.querySelectorAll(".back-link,.page-heading").forEach(el=>el.hidden=true);
   if (planDate()<startLabel) pane.querySelectorAll("[data-error-reason],[data-plan-finish]").forEach(el=>el.hidden=true);
 }
@@ -2107,8 +2207,9 @@ function renderSubjectiveBank(sets,kind) {
 }
 
 function bankCategories() {
-  const newsSubs=[8,7,6,5,4,3,2,1].filter(m=>window.XiangNewsQuizzes?.[m]?.length).map(m=>({
-    id:String(m),label:"2026年"+m+"月",count:window.XiangNewsQuizzes[m].length,kind:"news",month:m
+  const newsSubs=sortedNewsQuizKeys().map(info=>({
+    id:info.key,label:info.year+"年"+info.month+"月",count:window.XiangNewsQuizzes[info.key].length,
+    kind:"news",year:info.year,month:info.month,newsKey:info.key
   }));
   const byModule=(prefix)=>planTopicOrder.map(i=>planTopics[i]).filter(t=>t[0].startsWith(prefix+" · ")).map((t)=>({
     id:t[4],label:t[0].slice(prefix.length+3),courseKey:t[4],title:t[0]+" · 视频配套题库",
@@ -2151,8 +2252,8 @@ function bankCategories() {
 function bankItems(sub) {
   if (!sub) return [];
   if (sub.kind==="news") {
-    const list=window.XiangNewsQuizzes?.[sub.month]||[];
-    return list.map((_,i)=>({paper:{id:"news-"+sub.month,title:"2026 年 "+sub.month+" 月时政专项题库（对应本月视频与讲义）"},number:i+1,isText:true}));
+    const list=window.XiangNewsQuizzes?.[sub.newsKey]||[];
+    return list.map((_,i)=>({paper:{id:"news-"+sub.newsKey,title:newsLabel(sub.year,sub.month)+"时政专项题库（对应本月视频与讲义）"},number:i+1,isText:true}));
   }
   if (sub.kind==="course") {
     const list=window.XiangCourseQuizzes?.[sub.courseKey]||[];
